@@ -1,112 +1,94 @@
 package repository
 
 import (
-	"davidallendj/clide/internal/config"
-	"davidallendj/clide/internal/path"
 	"davidallendj/clide/internal/project"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 )
 
-// data structure of repository to manage projects
-type Repository struct {
-	Id       string
-	Path     string
-	Projects []project.Project
-	// TODO: ...configuration...
-}
+const marker = ".clide"
 
-func New() *Repository {
-	return &Repository{
-		Path:     "",
-		Projects: []project.Project{},
-	}
-}
-
-func (r *Repository) NewProject(name string) (*project.Project, error) {
-	// make sure there are no projects with name
-	hasName := slices.ContainsFunc(r.Projects, func(p project.Project) bool { return p.Name == name })
-	if hasName {
-		return nil, fmt.Errorf("project with name already exists in this repository")
-	}
-
-	p, err := project.New(name, r.Path+"/"+name)
+func Init(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create new project: %v", err)
+		return "", err
 	}
-	r.Projects = append(r.Projects, *p)
-	return p, nil
-}
-
-func (r *Repository) GetProjectByName(name string) *project.Project {
-	index := slices.IndexFunc(r.Projects, func(p project.Project) bool { return p.Name == name })
-	return &r.Projects[index]
-}
-
-// load repository details from path
-func Load(repoPath string) (*Repository, error) {
-	// if no arguments, then use current directory as arg
-	if repoPath == "" {
-		cwd, err := path.GetCurrentWorkingDirectory()
-		if err != nil {
-			return nil, fmt.Errorf("could not get current directory: %v\n", err)
-		} else {
-			repoPath = cwd
+	if err := os.Mkdir(filepath.Join(dir, marker), 0o755); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+		if ok, checkErr := hasMarker(dir, marker, true); checkErr != nil {
+			return "", checkErr
+		} else if !ok {
+			return "", err
 		}
 	}
-
-	// make sure the directory exists
-	if !path.Exists(repoPath) {
-		return nil, fmt.Errorf("path does not exists")
-	}
-
-	return &Repository{
-		Path:     repoPath,
-		Projects: LoadProjects(repoPath),
-	}, nil
+	return dir, nil
 }
 
-// TODO: implement loading projects as well
-func LoadProjects(path string) []project.Project {
-	return []project.Project{}
+func FindWorkspace(start string) (string, error) {
+	return find(start, marker, true)
 }
 
-func Save(path string, r *Repository) error {
-	return nil
+func FindProject(start string) (string, error) {
+	return find(start, project.Manifest, false)
 }
 
-// initialize a repository with params
-func (r *Repository) Init() error {
-
-	// check if path is empty
-	if r.Path == "" {
-		return fmt.Errorf("empty path")
-	}
-
-	// check to see if path is valid
-	isValidPath := path.IsValid(r.Path)
-	if !isValidPath {
-		return fmt.Errorf("invalid path or already initialized")
-	}
-
-	// if valid, make directory with initial files
-	newPath := filepath.Clean(r.Path) + "/.clide"
-	err := os.MkdirAll(newPath, os.ModePerm)
+func find(start, name string, directory bool) (string, error) {
+	dir, err := filepath.Abs(start)
 	if err != nil {
-		return fmt.Errorf("could not make init directory: %w", err)
+		return "", err
 	}
-
-	// create the default config file in the new directory
-	err = config.MakeDefaultConfig(newPath + "/config.yaml")
-	if err != nil {
-		return fmt.Errorf("could not make default config: %w", err)
+	for {
+		ok, err := hasMarker(dir, name, directory)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("no %s found at or above %s", name, start)
+		}
+		dir = parent
 	}
-	return nil
 }
 
-func (r *Repository) IsInitialized() bool {
-	// check for `.clide` directory at path
-	return path.IsValid(filepath.Clean(r.Path) + "/.clide")
+func hasMarker(dir, name string, directory bool) (bool, error) {
+	path := filepath.Join(dir, name)
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if (directory && !info.IsDir()) || (!directory && !info.Mode().IsRegular()) {
+		return false, fmt.Errorf("unexpected file type for %s", path)
+	}
+	return true, nil
+}
+
+func Projects(workspace string) ([]string, error) {
+	entries, err := os.ReadDir(workspace)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == marker {
+			continue
+		}
+		ok, err := hasMarker(filepath.Join(workspace, entry.Name()), project.Manifest, false)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			names = append(names, entry.Name())
+		}
+	}
+	return names, nil
 }

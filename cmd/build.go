@@ -1,42 +1,65 @@
 package cmd
 
 import (
-	"davidallendj/clide/internal/config"
-	"davidallendj/clide/internal/path"
+	"davidallendj/clide/internal/project"
+	"davidallendj/clide/internal/repository"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 
-	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 )
 
-var buildCmd = &cobra.Command{
-	Use:   "build",
-	Short: "build executable or libraries",
-	Run: func(cmd *cobra.Command, args []string) {
-
-		var projectPath string
-		if len(args) > 0 {
-			// set args[0] as project path
-			projectPath = args[0]
-		} else {
-			// get current directory path instead
-			cwd, err := path.GetCurrentWorkingDirectory()
-			if err != nil {
-				logrus.Errorf("could not set project path: %v\n", err)
-			}
-			projectPath = cwd
+func inProject(cmd *cobra.Command, action func(*cobra.Command, *project.Project, []string) error) *cobra.Command {
+	var name string
+	cmd.Flags().StringVarP(&name, "project", "p", "", "select a project by directory name from the workspace")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		p, err := selectProject(name)
+		if err != nil {
+			return err
 		}
+		return action(cmd, p, args)
+	}
+	return cmd
+}
 
-		// verify that the path is valid
-		isValid := path.IsValid(projectPath)
-		if !isValid {
-
+func selectProject(name string) (*project.Project, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	if name == "" {
+		dir, err := repository.FindProject(cwd)
+		if err != nil {
+			return nil, fmt.Errorf("%w; enter a project directory or pass --project", err)
 		}
+		return project.Load(dir)
+	}
+	workspace, err := repository.FindWorkspace(cwd)
+	if err != nil {
+		return nil, err
+	}
+	names, err := repository.Projects(workspace)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(names, name) {
+		return nil, fmt.Errorf("project %q not found in %s", name, workspace)
+	}
+	return project.Load(filepath.Join(workspace, name))
+}
 
-		// TODO: read fields from configuration file
-		config.Load(projectPath + "")
-	},
+func build(cmd *cobra.Command, p *project.Project, _ []string) error {
+	if err := p.Build(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+		return err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), "Built:", p.Executable())
+	return nil
 }
 
 func init() {
-	rootCmd.AddCommand(buildCmd)
+	rootCmd.AddCommand(inProject(&cobra.Command{
+		Use: "build", Short: "Compile and link the project", Args: cobra.NoArgs,
+	}, build))
 }

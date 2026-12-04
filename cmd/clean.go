@@ -1,15 +1,15 @@
 package cmd
 
-import "github.com/spf13/cobra"
+import (
+	"davidallendj/clide/internal/project"
 
-var cleanCmd = &cobra.Command{
-	Use:   "clean",
-	Short: "clean temporaries and artifacts",
-	Run: func(cmd *cobra.Command, args []string) {
-
-	},
-}
+	"github.com/spf13/cobra"
+)
 
 func init() {
-	rootCmd.AddCommand(cleanCmd)
+	rootCmd.AddCommand(inProject(&cobra.Command{
+		Use: "clean", Short: "Remove the executable built by CLIDE", Args: cobra.NoArgs,
+	}, func(_ *cobra.Command, p *project.Project, _ []string) error {
+		return p.Clean()
+	}))
 }

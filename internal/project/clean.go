@@ -1,9 +1,22 @@
 package project
 
-type CleanParams struct {
-}
+import (
+	"errors"
+	"fmt"
+	"os"
+)
 
-// Clean all temporaries and artifacts
-func (p *Project) Clean(params *CleanParams) error {
-	return nil
+func (p *Project) Clean() error {
+	path := p.Executable()
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return fmt.Errorf("refusing to remove directory at executable path: %s", path)
+	}
+	return os.Remove(path)
 }

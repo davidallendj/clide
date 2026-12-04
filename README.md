@@ -1,72 +1,194 @@
-# Command-Line IDE
+# CLIDE — Command-Line IDE
 
-CLIDE is a opininated C++ project management tool written in Go that gives developers 
-IDE-like functionality on the command-line. It is meant to feel like using something 
-like Rust's cargo or go tools, but with it's own spin. CLIDE is currently just experimental,
-hobby project with no future ambitious plans to replace current work flows.
+CLIDE is an opinionated command-line tool for small C++ projects. It scaffolds a
+project, saves its build settings, and invokes the C++ compiler directly.
+You don't need CMake to build or run a project with CLIDE.
 
-## Why make a tool like this?
+## Install
 
-CLIDE takes the approach of using tools with more modern languages, like Go, and apply it to the C++ space. Managing projects with CMake can be arduious and pretty much require you to learn another language before even getting started! 
+You need Go 1.21.4 or newer to build CLIDE and a GCC- or Clang-compatible C++
+compiler to build your projects. From this repository:
 
-## Who is this for?
-
-This tool is for developers who embrace signficantly simplifying their workflow in exchange for some control over how their project is built and structured. Remember, CLIDE is intentionally opinionated to allow for a typical C++ workflow to simplified.
-
-## who is this NOT for?
-
-This tool is NOT for developers who already have existing projects that cannot fit this model or require signficant changes to do so. 
-
-## How to Build
-
-Clone the repository and build CLIDE like any other basic Go project:
-
-```go
-git clone https://github.com/davidallendj/clide
-cd clide
-go mod tidy && go build
+```sh
+go install .
 ```
 
-## Quick Start with a Typical Workflow
+Make sure Go's binary directory (`$(go env GOPATH)/bin` by default) is on `PATH`.
 
-First, initialize a repository with the `clide init` command. This will create the necessary files needed to manage your projects. You can also generate a default config file with the `config` subcommand.
+## Quick start
 
-```bash
-repo_path=path/to/my/repo
-clide init ${repo_path}
-clide config ./config.yaml
+```sh
+mkdir cpp-workspace
+cd cpp-workspace
+clide init
+clide new project hello
+cd hello
+
+clide configure --std c++20 --compile-flag=-Wall
+clide build
+clide run --no-build
+# Hello, world!
+
+# After editing src/main.cpp:
+clide build
+clide run --no-build
 ```
 
-Then, use the `clide new` with arguments to create a new project along with some other files as well.
+`clide init [directory]` marks an existing directory as a workspace. CLIDE finds
+the workspace or project by walking up from your current directory. From the
+workspace root, run `clide status` to list projects and use `--project hello`
+(or `-p hello`) to target one, for example `clide build -p hello`.
 
-```bash
-clide new project MyCppProject ${repo_path}     # creates a new project
-clide new class MyClass                         # creates "MyClass.hpp" and "MyClass.cpp"
-clide new header MyClass2                   # creates "MyClass2.hpp"
-clide new source MyClass2                   # creates "MyClass2.cpp"
+## Project layout and commands
+
+```text
+hello/
+├── clide.yaml
+├── CMakeLists.txt
+├── include/
+└── src/
+    └── main.cpp
 ```
 
-The `clide new project ...` command with create a new project with a couple of template file and directories.
+- `clide new class MyClass` creates `include/MyClass.hpp` and `src/MyClass.cpp`.
+  Use `clide new header MyClass` or `clide new source MyClass` for one file.
+  Existing files aren't overwritten.
+- `clide build` compiles and links all `.cpp`, `.cc`, and `.cxx` files under
+  `src/` into one executable at `build/<name>` (`.exe` on Windows). Run it
+  again after editing; there is no separate rebuild command or incremental
+  compilation. If a build fails, the last successful executable stays in place.
+- `clide run -- arg1 --example` builds and runs the executable from the project
+  root, passing along arguments after `--`. `clide run --no-build` skips compilation.
+- `clide clean` removes only the executable CLIDE produces.
 
-```bash
-*TODO: Put a tree of the output of `clide create`*
+## Configuration
+
+`clide configure` (alias `clide config`) shows the saved settings. Set them with
+flags or edit `clide.yaml`:
+
+```yaml
+name: hello
+compiler: clang++
+standard: c++20
+compile_flags:
+  - -Wall
+  - -O2
+link_flags:
+  - -pthread
 ```
 
-Create new header and source files using the `clide new` command as well to have them managed tracked:
+The default is `c++17`. If `compiler` is unset, CLIDE uses `CXX` or falls back
+to `c++`. The compiler setting is a single executable name or path, not a shell
+command. Relative compiler paths are resolved from the project directory.
 
-```bash
-clide new header --name MyCppHeader --project MyCppProject
-clide new source --name MyCppHeader --project MyCppProject
+For example, `clide configure --compiler clang++ --compile-flag=-Wall
+--compile-flag=-O2 --link-flag=-pthread` replaces the saved compiler and both
+flag lists. Use `--compiler=` to restore the fallback, or `--compile-flag=` and
+`--link-flag=` to clear those lists.
+
+The generated `CMakeLists.txt` is a compatibility scaffold for editors and other
+tools. CLIDE neither reads nor runs it, and `clide configure` does not update it.
+If you use CMake separately, keep its settings in sync yourself and use a
+separate build directory. The scaffold does not import CLIDE dependencies.
+
+## Dependencies
+
+Start a registry in a separate terminal:
+
+```sh
+clide registry serve --dir ./packages
 ```
 
-The first command will create a new header file in the `include` directory of the project specified.
-If no project is specified, CLIDE will try to add the the files to the last project used.
+It listens on `127.0.0.1:8080` by default. Use `--listen` to change the address.
+For remote use, put it behind an HTTPS reverse proxy; the client only allows
+plain HTTP for localhost. The registry is read-only and has no authentication
+or upload API.
 
-Finally, try building your project into an executable. If no project is specified, CLIDE will try to
-build all projects found.
+In a project:
 
-```bash
-clide build                             # builds all projects
-clide build --project MyCppProject    # only build MyCppProject
+```sh
+clide configure --registry http://127.0.0.1:8080
+clide deps add 'answer@^1.0.0'
+clide deps list
+clide build
+clide deps update answer
+clide deps remove answer
 ```
 
+- `add` accepts an exact stable version (`1.2.3`), a caret range (`^1.2.3`),
+  or any stable version (`*`, also the default when the version is omitted).
+  A caret range keeps the first nonzero component fixed: `^1.2.3` stays on
+  major version 1, and `^0.2.3` stays on minor version 2 within major version 0.
+- `update [name]` selects the newest compatible release in the requested range
+  for one or all dependencies. Use `add name@new-range` to change the range.
+- `deps exec <name> -- <args>` explicitly launches a locked executable package.
+  Executable packages aren't linked into the project or run automatically.
+
+Keep `clide.yaml` and `clide.lock` together in version control. The first stores
+your requested versions; the second records exact releases, selected artifacts,
+SHA-256 checksums, registry URL, and target. `build` uses the lockfile without
+upgrading. It can fetch missing archives and can work offline once those archives
+are cached. The project-local `.clide-deps/` cache is disposable; `deps remove`
+removes the pin and link inputs, not cached archives. Run `clide deps update`
+after changing the registry or ABI or moving the project to a different target.
+The current implementation supports direct dependencies only.
+
+### Publish a package
+
+Place a ZIP archive at `packages/<name>/<version>.zip`. The archive must
+contain `manifest.json` at its root. For example, `packages/answer/1.0.0.zip`
+can contain `include/answer.hpp`, `lib/libanswer.a`, and this manifest:
+
+```json
+{
+  "schema": 1,
+  "name": "answer",
+  "version": "1.0.0",
+  "kind": "static-library",
+  "include_dirs": ["include"],
+  "artifacts": [
+    {"os": "linux", "arch": "amd64", "abi": "default", "path": "lib/libanswer.a"}
+  ]
+}
+```
+
+CLIDE adds the public include directories and links the selected static library.
+You can include one artifact per OS/architecture/ABI combination in a release.
+Selection uses the host Go OS and architecture (`linux/amd64`, for example)
+and the label set by `clide configure --abi` (`default` if unset). The label is a
+publisher/user agreement, not automatic compiler, standard-library, or ABI
+detection. Cross-compilation and shared libraries aren't supported. Use kind
+`executable` for a standalone tool or `header-only` with just `include_dirs` for
+a library that doesn't need an artifact.
+
+For a source package, omit `artifacts` and declare a `build` section instead:
+
+```json
+"build": {
+  "driver": "clide",
+  "sources": ["src/answer.cpp"],
+  "include_dirs": ["src/private"]
+}
+```
+
+The rest of the manifest is unchanged. `build.include_dirs` are optional and
+private to the package; top-level `include_dirs` are public. CLIDE uses the
+project's compiler settings, and source static libraries also require `ar`.
+It compiles source libraries during `clide build` and source executable packages
+on explicit `deps exec`. Manifests cannot specify shell commands.
+
+Publish a new version rather than replacing a published ZIP. Checksums protect
+subsequent builds against changed bytes; they aren't signatures and don't
+establish trust on the first download. Only use packages and registries you trust:
+linked libraries and explicitly launched tools can execute native code.
+
+## Test CLIDE
+
+```sh
+go test ./...
+```
+
+The CLI tests use temporary workspaces. The dependency test starts a local HTTP
+registry and checks prebuilt linking, locked downloads, updates, source builds,
+and executable packages. The tests skip if their required tools (`c++`, and
+`ar` for the dependency test) aren't available.

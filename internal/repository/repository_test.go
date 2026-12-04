@@ -1,35 +1,28 @@
 package repository_test
 
 import (
-	"davidallendj/clide/internal/path"
 	"davidallendj/clide/internal/repository"
 	"os"
-
+	"path/filepath"
 	"testing"
 )
 
-func TestInit(t *testing.T) {
-	// test making and initializing a directory
-
-	// make a new testing directory if it doesn't exist
-	testPath := "/tmp/clide/tests/init"
-	isValidPath := path.IsValid(testPath)
-	if !isValidPath {
-		os.MkdirAll(testPath, os.ModePerm)
+func TestInitAndDiscover(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := repository.FindWorkspace(dir); err == nil {
+		t.Fatal("uninitialized directory discovered as workspace")
 	}
-
-	// try initializing the test directory
-	repo := repository.New()
-	repo.Path = testPath
-	err := repo.Init()
-	if err != nil {
-		t.Errorf("failed to initialize test repository: %v\n", err)
+	for i := 0; i < 2; i++ {
+		if _, err := repository.Init(dir); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	// remove the test directory
-	err = os.RemoveAll(testPath)
-	if err != nil {
-		t.Errorf("failed to remove test directory: %v\n", err)
+	nested := filepath.Join(dir, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
 	}
-
+	got, err := repository.FindWorkspace(nested)
+	if err != nil || got != dir {
+		t.Fatalf("FindWorkspace = %q, %v; want %q", got, err, dir)
+	}
 }

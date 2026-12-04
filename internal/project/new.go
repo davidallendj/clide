@@ -1,38 +1,51 @@
 package project
 
 import (
-	"davidallendj/clide/internal/path"
-	"davidallendj/clide/resource"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 )
 
-type ResourceType int
+var resourceName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
-const (
-	ResourceType_HeaderFile ResourceType = iota
-	ResourceType_SourceFile ResourceType = iota
-)
-
-type NewResourceParams struct {
-	Name   string /* required arg */
-	Type   ResourceType
-	Kwargs map[string]any
+func (p *Project) NewResource(kind, name string) error {
+	if !resourceName.MatchString(name) {
+		return fmt.Errorf("invalid resource name %q: start with a letter and use only letters, digits, or underscores", name)
+	}
+	header := filepath.Join(p.Path, "include", name+".hpp")
+	source := filepath.Join(p.Path, "src", name+".cpp")
+	headerText := "#pragma once\n"
+	if kind == "class" {
+		headerText += fmt.Sprintf("\nclass %s {\n};\n", name)
+	}
+	switch kind {
+	case "header":
+		return writeNewFile(header, headerText)
+	case "source":
+		return writeNewFile(source, "\n")
+	case "class":
+		if err := writeNewFile(header, headerText); err != nil {
+			return err
+		}
+		if err := writeNewFile(source, fmt.Sprintf("#include \"%s.hpp\"\n", name)); err != nil {
+			return errors.Join(err, os.Remove(header))
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown resource type %q", kind)
+	}
 }
 
-// factory method for creating new resources (projects, headers, sources, assets)
-func (p *Project) NewResource(params *NewResourceParams) error {
-	// check if path is valid
-	isValidPath := path.IsValid(p.Path)
-	if !isValidPath {
-		return fmt.Errorf("invalid path")
+func writeNewFile(path, content string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
 	}
-
-	// make sure that the repo has been initialized first
-	switch params.Type {
-	case ResourceType_HeaderFile:
-		resource.NewHeaderFile(params.Name, p.Path, params.Kwargs)
-	case ResourceType_SourceFile:
-		resource.NewSourceFile(params.Name, p.Path, params.Kwargs)
+	_, writeErr := f.WriteString(content)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
 	}
 	return nil
 }

@@ -1,94 +1,107 @@
 package project
 
 import (
+	"davidallendj/clide/internal/config"
+	"davidallendj/clide/internal/deps"
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"gopkg.in/yaml.v2"
+	"regexp"
+	"runtime"
 )
 
-type IProject interface {
-	NewResource(params *NewResourceParams)
-	Build(params *BuildParams)
-	Clean(params *CleanParams)
-	Run(params *RunParams)
-}
+const Manifest = "clide.yaml"
 
-// data structure for a single C/C++ project
+var (
+	projectName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+	cppStandard = regexp.MustCompile(`^(c|gnu)\+\+[A-Za-z0-9]+$`)
+)
+
 type Project struct {
-	Id           string `yaml:"id"`
-	Name         string `yaml:"name"`
-	Version      string `yaml:"version"`
-	Path         string `yaml:"path"`
-	BuildCmd     string `yaml:"build.command"`
-	BuildPath    string `yaml:"build.path"`
-	BuildFlags   string `yaml:"build.flags"`
-	IncludeDirs  string `yaml:"include_directories"`
-	LinkDirs     string `yaml:"link_directories"`
-	LinkFlags    string `yaml:"link_flags"`
-	CompilerPath string `yaml:"compiler_path"`
+	Path   string
+	Config config.Config
 }
 
-func New(name string, path string) (*Project, error) {
-	// create new directory if it doesn't exist
-	projectPath := filepath.Clean(path)
-	err := os.MkdirAll(projectPath, os.ModePerm)
-	if err != nil {
-		return nil, fmt.Errorf("")
+func New(name, workspace string) (*Project, error) {
+	p := &Project{
+		Path:   filepath.Join(workspace, name),
+		Config: config.Config{Name: name, Standard: "c++17"},
 	}
-
-	// create `include` and `src` directories
-	os.MkdirAll(projectPath+"/include", os.ModePerm)
-	os.MkdirAll(projectPath+"/src", os.ModePerm)
-
-	// create a default `main.cpp` source file
-	mainCpp := []byte(`
-	#include <stdio.h>
-
-	int main(int argc, char **argv){
-		printf("Hello, world!");
-		return 0;
+	if err := p.validate(); err != nil {
+		return nil, err
 	}
-	`)
-	err = os.WriteFile(projectPath+"/main.cpp", mainCpp, 0o644)
-	if err != nil {
-
+	if err := os.Mkdir(p.Path, 0o755); err != nil {
+		return nil, fmt.Errorf("create project directory: %w", err)
 	}
+	for _, dir := range []string{"src", "include"} {
+		if err := os.Mkdir(filepath.Join(p.Path, dir), 0o755); err != nil {
+			return nil, err
+		}
+	}
+	for _, file := range []struct{ name, content string }{
+		{"src/main.cpp", "#include <iostream>\n\nint main() {\n    std::cout << \"Hello, world!\\n\";\n}\n"},
+		{"CMakeLists.txt", fmt.Sprintf(`cmake_minimum_required(VERSION 3.16)
+project(%[1]s LANGUAGES CXX)
 
-	// create a default `CMakeLists.txt` file for project
-	cmake := []byte(
-		fmt.Sprintf(`
-			cmake_minimum_required(VERSION 3.1...3.27)
-			project(%s VERSION 1.0 LANGUAGES CXX)
-			`, name),
-	)
-	err = os.WriteFile(projectPath+"/CMakeLists.txt", cmake, 0o644)
-	// TODO: set default project name
-	// TODO: set default build path relative to current directory
-	// TODO: set default build params
-	return nil, nil
-}
-
-func Load(path string) (*Project, error) {
-	// marshal contents of project from YAML
-	var p *Project
+file(GLOB_RECURSE CLIDE_SOURCES CONFIGURE_DEPENDS "src/*.cpp" "src/*.cc" "src/*.cxx")
+add_executable(clide_app ${CLIDE_SOURCES})
+set_target_properties(clide_app PROPERTIES OUTPUT_NAME "%[1]s" CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+target_include_directories(clide_app PRIVATE include)
+`, name)},
+		{".gitignore", "/build/\n/.clide-deps/\n"},
+	} {
+		if err := os.WriteFile(filepath.Join(p.Path, file.name), []byte(file.content), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.Save(); err != nil {
+		return nil, err
+	}
 	return p, nil
 }
 
-func Save(path string, p *Project) error {
-	// unmarshal contents into a YAML file
-	yaml, err := yaml.Marshal(&p)
+func Load(path string) (*Project, error) {
+	path, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("could not marshal project to YAML: %v\n", err)
+		return nil, err
 	}
-	err = os.WriteFile(path, yaml, 0644)
+	cfg, err := config.Load(filepath.Join(path, Manifest))
 	if err != nil {
-		return fmt.Errorf("could write to file: %v\n", err)
+		return nil, err
 	}
+	p := &Project{Path: path, Config: cfg}
+	return p, p.validate()
+}
 
+func (p *Project) Save() error {
+	if err := p.validate(); err != nil {
+		return err
+	}
+	return config.Save(filepath.Join(p.Path, Manifest), p.Config)
+}
+
+func (p *Project) validate() error {
+	if !projectName.MatchString(p.Config.Name) {
+		return fmt.Errorf("invalid project name %q: start with a letter and use only letters, digits, underscores, or hyphens", p.Config.Name)
+	}
+	if !cppStandard.MatchString(p.Config.Standard) {
+		return fmt.Errorf("invalid C++ standard %q (example: c++20)", p.Config.Standard)
+	}
+	if p.Config.Registry != "" {
+		if err := deps.ValidateRegistry(p.Config.Registry); err != nil {
+			return err
+		}
+	}
+	if p.Config.ABI != "" && !deps.ValidABI(p.Config.ABI) {
+		return fmt.Errorf("invalid ABI label %q", p.Config.ABI)
+	}
 	return nil
 }
 
-// TODO: tools commands and arguments
-// init, build, clean
+func (p *Project) Executable() string {
+	name := p.Config.Name
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(p.Path, "build", name)
+}
