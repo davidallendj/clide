@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"time"
@@ -24,7 +25,7 @@ func init() {
 				return err
 			}
 			server := &http.Server{
-				Handler:           handler,
+				Handler:           registryAccessLog(handler, log.New(cmd.ErrOrStderr(), "", log.LstdFlags|log.LUTC)),
 				ReadHeaderTimeout: 5 * time.Second,
 				ReadTimeout:       30 * time.Second,
 				WriteTimeout:      60 * time.Second,
@@ -39,4 +40,40 @@ func init() {
 	group := &cobra.Command{Use: "registry", Short: "Run a CLIDE package registry"}
 	group.AddCommand(cmd)
 	rootCmd.AddCommand(group)
+}
+
+func registryAccessLog(handler http.Handler, logger *log.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		response := &registryResponse{ResponseWriter: w, status: http.StatusOK}
+		handler.ServeHTTP(response, r)
+		logger.Printf("registry %s %q status=%d bytes=%d duration=%s",
+			r.Method, r.URL.EscapedPath(), response.status, response.bytes,
+			time.Since(start).Round(time.Microsecond))
+	})
+}
+
+type registryResponse struct {
+	http.ResponseWriter
+	status int
+	bytes  int
+	wrote  bool
+}
+
+func (w *registryResponse) WriteHeader(status int) {
+	if w.wrote {
+		return
+	}
+	w.status, w.wrote = status, true
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *registryResponse) Write(body []byte) (int, error) {
+	if !w.wrote {
+		// Let net/http write the implicit header and detect the content type.
+		w.wrote = true
+	}
+	n, err := w.ResponseWriter.Write(body)
+	w.bytes += n
+	return n, err
 }

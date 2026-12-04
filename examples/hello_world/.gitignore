@@ -1,0 +1,4 @@
+/build/
+/.clide-deps/
+/clide.lock
+/packages/

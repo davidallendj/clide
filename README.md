@@ -93,6 +93,29 @@ separate build directory. The scaffold does not import CLIDE dependencies.
 
 ## Dependencies
 
+### Try SQLite and RapidJSON
+
+The [Hello World example](examples/hello_world/) queries SQLite and uses
+RapidJSON to print `{"message":"Hello, world!"}`. From this repository:
+
+```sh
+go build -o ./clide .
+python3 examples/hello_world/prepare_packages.py
+./clide registry serve --dir examples/hello_world/packages
+```
+
+Then, in a second terminal from the repository root:
+
+```sh
+cd examples/hello_world
+../../clide deps add sqlite@3.50.4
+../../clide deps add rapidjson@1.1.0
+../../clide build
+../../clide run --no-build
+```
+
+### Run a registry
+
 Start a registry in a separate terminal:
 
 ```sh
@@ -103,6 +126,11 @@ It listens on `127.0.0.1:8080` by default. Use `--listen` to change the address.
 For remote use, put it behind an HTTPS reverse proxy; the client only allows
 plain HTTP for localhost. The registry is read-only and has no authentication
 or upload API.
+
+The registry logs each HTTP request to stderr, including version lookups,
+archive downloads, and failures. Each entry shows the method, path, HTTP
+status, response bytes, and elapsed time. A build that uses only cached
+packages won't contact the registry.
 
 In a project:
 
