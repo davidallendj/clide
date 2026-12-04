@@ -144,10 +144,17 @@ int main() { std::cout << answer() << '\n'; }
 	run(0, "build")
 	contains(run(0, "run", "--no-build"), "11")
 
+	publish(deps.Manifest{Name: "answer-base", Version: "1.0.0", Kind: deps.StaticLibrary,
+		IncludeDirs: []string{"include"}, Build: &deps.BuildSpec{Driver: "clide", Sources: []string{"src/base.cpp"}},
+	}, map[string][]byte{
+		"src/base.cpp":     []byte("int base() { return 41; }\n"),
+		"include/base.hpp": []byte("int base();\n"),
+	})
 	publish(deps.Manifest{Name: "answer-source", Version: "0.1.0", Kind: deps.StaticLibrary,
 		IncludeDirs: []string{"include"}, Build: &deps.BuildSpec{Driver: "clide", Sources: []string{"src/answer.cpp"}},
+		Dependencies: map[string]string{"answer-base": "1.0.0"},
 	}, map[string][]byte{
-		"src/answer.cpp":     []byte("#include \"answer.hpp\"\nint answer() { return 42; }\n"),
+		"src/answer.cpp":     []byte("#include \"answer.hpp\"\n#include \"base.hpp\"\nint answer() { return 1 + base(); }\n"),
 		"include/answer.hpp": []byte("int answer();\n"),
 	})
 	toolSource := filepath.Join(publisher, "tool.cpp")
@@ -167,12 +174,16 @@ int main() { std::cout << answer() << '\n'; }
 	}, map[string][]byte{"bin/" + toolName: toolBytes})
 	run(0, "deps", "remove", "answer")
 	run(0, "deps", "add", "answer-source@0.1.0")
+	contains(run(0, "deps", "list"), "answer-base@1.0.0 (static-library; source, transitive)")
 	run(0, "deps", "add", "say")
 	stopRegistry() // Cached, locked releases are sufficient for offline builds.
 	run(0, "build")
 	contains(run(0, "run", "--no-build"), "42")
 	contains(run(0, "deps", "exec", "say", "--", "--hello"), "--hello")
 	run(0, "deps", "remove", "answer-source")
+	if out := run(0, "deps", "list"); strings.Contains(out, "answer-base") {
+		t.Fatalf("orphaned transitive package: %s", out)
+	}
 	failure := exec.Command(binary, "build")
 	failure.Dir = project
 	if out, err := failure.CombinedOutput(); err == nil {

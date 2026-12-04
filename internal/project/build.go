@@ -6,7 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -29,8 +28,10 @@ func (p *Project) compileArgs() []string {
 	return append([]string{"-std=" + p.Config.Standard}, p.Config.CompileFlags...)
 }
 
-func (p *Project) Build(ctx context.Context, stdout, stderr io.Writer) error {
+// Build returns whether the executable was linked.
+func (p *Project) Build(ctx context.Context, stdout, stderr io.Writer) (bool, error) {
 	var sources []string
+	var headerPaths []string
 	err := filepath.WalkDir(filepath.Join(p.Path, "src"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -39,49 +40,72 @@ func (p *Project) Build(ctx context.Context, stdout, stderr io.Writer) error {
 			switch filepath.Ext(path) {
 			case ".cpp", ".cc", ".cxx":
 				sources = append(sources, path)
+			default:
+				headerPaths = append(headerPaths, path)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("find C++ sources: %w", err)
+		return false, fmt.Errorf("find C++ sources: %w", err)
 	}
 	if len(sources) == 0 {
-		return fmt.Errorf("no C++ sources in %s", filepath.Join(p.Path, "src"))
+		return false, fmt.Errorf("no C++ sources in %s", filepath.Join(p.Path, "src"))
+	}
+	// A newly added header can shadow an older one without appearing in any
+	// existing depfile; track the set of project headers as well.
+	includeDir := filepath.Join(p.Path, "include")
+	err = filepath.WalkDir(includeDir, func(path string, d fs.DirEntry, err error) error {
+		if path == includeDir && os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			headerPaths = append(headerPaths, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
 	}
 
+	compiler, err := buildTool(p.compiler())
+	if err != nil {
+		return false, fmt.Errorf("find C++ compiler: %w", err)
+	}
 	output := p.Executable()
-	dir := filepath.Dir(output)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	temp, err := os.MkdirTemp(dir, ".clide-build-*")
+	cache := filepath.Join(filepath.Dir(output), buildCache)
+	dependencies, err := p.buildDependencies(ctx, compiler, cache, stdout, stderr)
 	if err != nil {
-		return err
+		return false, err
 	}
-	defer os.RemoveAll(temp)
-	binDir := filepath.Join(temp, "bin")
-	if err := os.Mkdir(binDir, 0o755); err != nil {
-		return err
-	}
-	binary := filepath.Join(binDir, filepath.Base(output))
-	includes, libraries, err := p.buildDependencies(ctx, temp, stdout, stderr)
+	compileFlags := append(p.compileArgs(), "-I", "include")
+	compileFlags = append(compileFlags, dependencies.includes...)
+	objects, err := p.compileUnits(ctx, compiler, filepath.Join(cache, "objects"), sources, compileFlags, fingerprint(headerPaths, dependencies.hostKeys), stdout, stderr)
 	if err != nil {
-		return err
+		return false, err
 	}
-	args := append(p.compileArgs(), "-I", "include")
-	args = append(args, includes...)
-	args = append(args, sources...)
-	args = append(args, libraries...)
+	inputs := append(objects, dependencies.archives...)
+	// Preserve driver options such as -fsanitize that affect both stages.
+	args := append(p.compileArgs(), inputs...)
+	args = append(args, dependencies.system...)
 	args = append(args, p.Config.LinkFlags...)
-	args = append(args, "-o", binary)
-	compiler := p.compiler()
-	cmd := exec.CommandContext(ctx, compiler, args...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = p.Path, stdout, stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("compile %s with %s: %w", p.Config.Name, compiler, err)
+	key, err := productKey(compiler, args, inputs)
+	if err != nil {
+		return false, err
 	}
-	return os.Rename(binary, output)
+	key = fingerprint(key, dependencies.hostKeys)
+	linked := false
+	err = makeProduct(output, key, func(temp string) error {
+		linked = true
+		if err := runTool(ctx, p.Path, compiler, stdout, stderr, append(args, "-o", temp)...); err != nil {
+			return fmt.Errorf("link %s: %w", p.Config.Name, err)
+		}
+		return nil
+	})
+	return linked && err == nil, err
 }
 
 func pathSeparators() string {

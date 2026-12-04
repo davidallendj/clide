@@ -13,7 +13,7 @@ func init() {
 	cmd.Flags().BoolVar(&noBuild, "no-build", false, "run the existing executable without building")
 	rootCmd.AddCommand(inProject(cmd, func(cmd *cobra.Command, p *project.Project, args []string) error {
 		if !noBuild {
-			if err := p.Build(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+			if _, err := p.Build(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 		}

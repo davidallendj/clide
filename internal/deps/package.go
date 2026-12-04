@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -18,6 +19,7 @@ import (
 const (
 	StaticLibrary = "static-library"
 	HeaderOnly    = "header-only"
+	SystemLibrary = "system-library"
 	Executable    = "executable"
 
 	maxArchive  = 64 << 20
@@ -52,14 +54,19 @@ type BuildSpec struct {
 }
 
 type Manifest struct {
-	Schema      int        `json:"schema"`
-	Name        string     `json:"name"`
-	Version     string     `json:"version"`
-	Kind        string     `json:"kind"`
-	IncludeDirs []string   `json:"include_dirs,omitempty"`
-	Artifacts   []Artifact `json:"artifacts,omitempty"`
-	Build       *BuildSpec `json:"build,omitempty"`
+	Schema          int               `json:"schema"`
+	Name            string            `json:"name"`
+	Version         string            `json:"version"`
+	Kind            string            `json:"kind"`
+	IncludeDirs     []string          `json:"include_dirs,omitempty"`
+	Artifacts       []Artifact        `json:"artifacts,omitempty"`
+	Build           *BuildSpec        `json:"build,omitempty"`
+	Dependencies    map[string]string `json:"dependencies,omitempty"`
+	SystemLibraries []string          `json:"system_libraries,omitempty"`
+	PkgConfig       []string          `json:"pkg_config,omitempty"`
 }
+
+var systemLibrary = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_+.-]{0,63}$`)
 
 type Selection struct {
 	Kind     string `json:"kind"`
@@ -107,7 +114,7 @@ func Inspect(data []byte, name, release string) (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(r.File) > 4096 {
+	if len(r.File) > 32768 {
 		return nil, fmt.Errorf("archive has too many entries")
 	}
 	files := make(map[string]*zip.File)
@@ -158,7 +165,27 @@ func Inspect(data []byte, name, release string) (*Bundle, error) {
 	if m.Schema != 1 || m.Name != name || m.Version != release {
 		return nil, fmt.Errorf("manifest must declare schema 1 and identify %s@%s", name, release)
 	}
+	if err := validateRequirements(m.Dependencies); err != nil {
+		return nil, err
+	}
+	for _, lib := range m.SystemLibraries {
+		if !systemLibrary.MatchString(lib) {
+			return nil, fmt.Errorf("invalid system library %q: expected a bare library name", lib)
+		}
+	}
+	if m.Kind != SystemLibrary && len(m.PkgConfig) > 0 {
+		return nil, fmt.Errorf("pkg_config is only supported for system-library packages")
+	}
 	switch m.Kind {
+	case SystemLibrary:
+		if len(m.PkgConfig) == 0 || len(m.Artifacts) != 0 || m.Build != nil || len(m.IncludeDirs) != 0 || len(m.SystemLibraries) != 0 {
+			return nil, fmt.Errorf("system-library packages require pkg_config and cannot declare artifacts, build, include_dirs, or system_libraries")
+		}
+		for _, module := range m.PkgConfig {
+			if !systemLibrary.MatchString(module) {
+				return nil, fmt.Errorf("invalid pkg-config module %q: expected a bare module name", module)
+			}
+		}
 	case HeaderOnly:
 		if len(m.Artifacts) != 0 || m.Build != nil || len(m.IncludeDirs) == 0 {
 			return nil, fmt.Errorf("header-only packages require include_dirs and cannot declare artifacts or build")
@@ -166,6 +193,9 @@ func Inspect(data []byte, name, release string) (*Bundle, error) {
 	case StaticLibrary, Executable:
 		if (len(m.Artifacts) > 0) == (m.Build != nil) {
 			return nil, fmt.Errorf("%s packages require exactly one of artifacts or build", m.Kind)
+		}
+		if m.Kind == Executable && m.Build == nil && (len(m.Dependencies) > 0 || len(m.SystemLibraries) > 0) {
+			return nil, fmt.Errorf("prebuilt executables must not specify link dependencies")
 		}
 	default:
 		return nil, fmt.Errorf("unsupported package kind %q", m.Kind)
@@ -216,6 +246,9 @@ func Inspect(data []byte, name, release string) (*Bundle, error) {
 
 func (b *Bundle) Select(t Target) (Selection, error) {
 	m := b.Manifest
+	if m.Kind == SystemLibrary {
+		return Selection{Kind: m.Kind, Mode: "pkg-config"}, nil
+	}
 	if m.Kind == HeaderOnly {
 		return Selection{Kind: m.Kind, Mode: "headers"}, nil
 	}

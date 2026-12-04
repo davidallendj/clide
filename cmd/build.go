@@ -51,10 +51,15 @@ func selectProject(name string) (*project.Project, error) {
 }
 
 func build(cmd *cobra.Command, p *project.Project, _ []string) error {
-	if err := p.Build(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+	linked, err := p.Build(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr())
+	if err != nil {
 		return err
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), "Built:", p.Executable())
+	status := "Up to date:"
+	if linked {
+		status = "Built:"
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), status, p.Executable())
 	return nil
 }
 

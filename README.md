@@ -4,6 +4,19 @@ CLIDE is an opinionated command-line tool for small C++ projects. It scaffolds a
 project, saves its build settings, and invokes the C++ compiler directly.
 You don't need CMake to build or run a project with CLIDE.
 
+## What CLIDE is good for
+
+Use CLIDE for small, convention-based C++ projects: command-line tools, demos,
+learning projects, or team projects that share a package registry. It gets you
+from an empty directory to a running executable without writing CMake or
+Makefiles. Add packaged libraries by name, and keep exact versions in a
+lockfile so teammates can install the same releases.
+
+CLIDE isn't a drop-in replacement for existing CMake projects. Its project
+layout assumes one executable, a native toolchain, and one version per package.
+Use a more flexible build system for complex multi-target builds,
+cross-compilation, or dependencies that need custom build steps on the client.
+
 ## Install
 
 You need Go 1.21.4 or newer to build CLIDE and a GCC- or Clang-compatible C++
@@ -53,13 +66,21 @@ hello/
 - `clide new class MyClass` creates `include/MyClass.hpp` and `src/MyClass.cpp`.
   Use `clide new header MyClass` or `clide new source MyClass` for one file.
   Existing files aren't overwritten.
-- `clide build` compiles and links all `.cpp`, `.cc`, and `.cxx` files under
-  `src/` into one executable at `build/<name>` (`.exe` on Windows). Run it
-  again after editing; there is no separate rebuild command or incremental
-  compilation. If a build fails, the last successful executable stays in place.
+- `clide build` compiles `.cpp`, `.cc`, and `.cxx` files under `src/` and
+  links one executable at `build/<name>` (`.exe` on Windows). After an edit it
+  reuses objects whose source files, compiler-reported headers, and compile
+  settings are unchanged. It relinks only when needed and prints `Up to date`
+  when the executable can be reused. A failed build leaves the last successful
+  executable in place.
 - `clide run -- arg1 --example` builds and runs the executable from the project
   root, passing along arguments after `--`. `clide run --no-build` skips compilation.
 - `clide clean` removes only the executable CLIDE produces.
+
+The build cache lives in `build/.clide-cache/`. Delete that directory to force
+recompilation, or remove the entire `build/` directory for a fresh build.
+Do this after replacing a manually linked system library in place: CLIDE
+tracks package archives and objects, but doesn't resolve `-l` flags to watch
+system libraries.
 
 ## Configuration
 
@@ -92,6 +113,104 @@ If you use CMake separately, keep its settings in sync yourself and use a
 separate build directory. The scaffold does not import CLIDE dependencies.
 
 ## Dependencies
+
+### Seed a starter registry
+
+New projects don't install any dependencies by default. To make common
+libraries available in a local registry, run:
+
+```sh
+clide registry seed --dir ./packages
+clide registry serve --dir ./packages
+```
+
+The seed command downloads pinned upstream archives and verifies their SHA-256
+hashes. It builds fmt and SQLite as native static libraries for the registry
+host (`default` ABI), packages the other libraries as headers, and leaves
+existing releases untouched. Seeding needs internet access; building the two
+static libraries also requires `c++`, `cc`, and `ar` (or `CXX`, `CC`, and `AR`
+overrides). To seed only selected packages, pass their names, for example
+`clide registry seed --dir ./packages fmt cli11`.
+
+| Package | Version | Use |
+| --- | --- | --- |
+| `fmt` | 12.1.0 | String formatting |
+| `sqlite` | 3.50.4 | Embedded SQL (starter build omits threading and extensions) |
+| `nlohmann-json` | 3.12.0 | JSON |
+| `rapidjson` | 1.1.1 | JSON; CLIDE version for a pinned post-1.1.0 upstream snapshot |
+| `cli11` | 2.6.1 | Command-line argument parsing |
+| `eigen` | 3.4.0 | Linear algebra |
+| `plf-colony` | 0.1.0 | Container; this is a CLIDE version for a pinned upstream commit |
+
+In your project, configure the registry URL and add what you need:
+
+```sh
+clide configure --registry http://127.0.0.1:8080
+clide deps add cli11
+```
+
+### Seed Boost, libcurl, OpenSSL, and SDL
+
+These larger packages are opt-in. Prepare them before starting (or while
+running) the registry:
+
+```sh
+clide registry seed --dir ./packages boost libcurl sdl
+```
+
+| Package | Version | What's included |
+| --- | --- | --- |
+| `boost` | 1.89.0 | Boost headers and license. Use header-only components; separately compiled Boost libraries aren't bundled. |
+| `libcurl` | 8.23.0 | Static libcurl with HTTP(S) and OpenSSL, without optional HTTP/2, HTTP/3, SSH, or compression libraries. |
+| `openssl` | 3.5.6 | Static `libssl`, which depends on `openssl-crypto` for `libcrypto` and the public headers. |
+| `sdl` | 3.4.22 | Static SDL3, configured for Linux headless/console use; X11, Wayland, and desktop audio backends aren't enabled. |
+
+Boost's upstream archive is large. The other three recipes currently build
+for native Linux; allow several minutes. They require a C/C++ toolchain,
+`make`, and standard build tools; OpenSSL also needs Perl and SDL needs
+CMake **on the registry publisher only**. `libcurl` automatically seeds
+OpenSSL. To publish OpenSSL without curl, use `clide registry seed openssl`.
+Clients still build their projects with `clide build`, without calling CMake.
+
+For example, `clide deps add libcurl` pins `libcurl`, `openssl`, and
+`openssl-crypto`, in that link order. `clide deps list` marks the latter two
+as transitive unless you also request them directly.
+
+### Use common system libraries
+
+The default starter catalog also publishes recipes for these libraries. To
+publish only the system recipes, run:
+
+```sh
+clide registry seed --dir ./packages qt6-widgets gtk4 zlib libpng libxml2 libuv
+```
+
+| CLIDE package | `pkg-config` module | Use |
+| --- | --- | --- |
+| `qt6-widgets` | `Qt6Widgets` | Qt 6 desktop widgets |
+| `gtk4` | `gtk4` | GTK 4 desktop widgets |
+| `zlib` | `zlib` | Compression |
+| `libpng` | `libpng` | PNG image I/O |
+| `libxml2` | `libxml-2.0` | XML parsing |
+| `libuv` | `libuv` | Event loops and asynchronous I/O |
+
+Install the development package and `pkg-config` on the client before
+building. For example, after installing zlib's headers, run `clide deps add
+zlib`. The registry package contains only a recipe: CLIDE asks local
+`pkg-config` for the compile and link flags. It doesn't install or redistribute
+SDKs, shared libraries, or GUI plugins. The lockfile pins the recipe, **not**
+the installed SDK version. Changes to the reported version or flags invalidate
+the relevant build cache.
+
+### More examples
+
+- [Boost and libcurl](examples/hello_boost_curl/): fetch a local text file,
+  trim it with Boost, and see OpenSSL resolve transitively.
+- [Qt 6 Widgets](examples/hello_qt/): display a greeting in a Qt window.
+- [GTK 4](examples/hello_gtk/): display a greeting in a GTK window.
+
+For another local-registry example, see
+[Hello World with fmt and PLF Colony](examples/hello_fmt_colony/).
 
 ### Try SQLite and RapidJSON
 
@@ -148,7 +267,8 @@ clide deps remove answer
   A caret range keeps the first nonzero component fixed: `^1.2.3` stays on
   major version 1, and `^0.2.3` stays on minor version 2 within major version 0.
 - `update [name]` selects the newest compatible release in the requested range
-  for one or all dependencies. Use `add name@new-range` to change the range.
+  for one or all dependencies, including their transitive requirements. Use
+  `add name@new-range` to change the range.
 - `deps exec <name> -- <args>` explicitly launches a locked executable package.
   Executable packages aren't linked into the project or run automatically.
 
@@ -159,7 +279,10 @@ upgrading. It can fetch missing archives and can work offline once those archive
 are cached. The project-local `.clide-deps/` cache is disposable; `deps remove`
 removes the pin and link inputs, not cached archives. Run `clide deps update`
 after changing the registry or ABI or moving the project to a different target.
-The current implementation supports direct dependencies only.
+Only direct requests go in `clide.yaml`. The lockfile records the full graph.
+CLIDE picks one version per package across all requests, reports conflicting
+requirements or cycles, and removes packages that are no longer reachable
+when you remove a dependency.
 
 ### Publish a package
 
@@ -188,6 +311,18 @@ publisher/user agreement, not automatic compiler, standard-library, or ABI
 detection. Cross-compilation and shared libraries aren't supported. Use kind
 `executable` for a standalone tool or `header-only` with just `include_dirs` for
 a library that doesn't need an artifact.
+
+A manifest can declare other packages with the same version syntax as
+`clide deps add`, for example `"dependencies": {"openssl": "3.5.6"}`.
+CLIDE exposes their public headers and links package archives with dependents
+before their dependencies. `"system_libraries": ["pthread", "dl"]` declares
+bare host library names, not commands or arbitrary linker flags. CLIDE
+adds these after the package archives; it doesn't install system libraries.
+Executable dependencies are explicit tools, not linkable packages.
+
+For a host-installed library, use `"kind": "system-library"` and list its
+`pkg-config` module names, for example `"pkg_config": ["libxml-2.0"]`.
+System-library packages don't declare build steps, headers, or artifacts.
 
 For a source package, omit `artifacts` and declare a `build` section instead:
 
@@ -218,5 +353,6 @@ go test ./...
 
 The CLI tests use temporary workspaces. The dependency test starts a local HTTP
 registry and checks prebuilt linking, locked downloads, updates, source builds,
-and executable packages. The tests skip if their required tools (`c++`, and
+transitive static linking, and executable packages. Resolver tests also cover
+version backtracking and cycle detection. The tests skip if their required tools (`c++`, and
 `ar` for the dependency test) aren't available.

@@ -56,11 +56,15 @@ func (c Client) ReadLock() (*Lock, error) {
 			return nil, fmt.Errorf("%s: %w", lockName, err)
 		}
 		valid := pin.Kind == HeaderOnly && pin.Mode == "headers" && pin.Artifact == ""
+		valid = valid || (pin.Kind == SystemLibrary && pin.Mode == "pkg-config" && pin.Artifact == "")
 		if pin.Kind == StaticLibrary || pin.Kind == Executable {
 			valid = (pin.Mode == "source" && pin.Artifact == "") || (pin.Mode == "prebuilt" && validPath(pin.Artifact))
 		}
 		if !valid {
 			return nil, fmt.Errorf("invalid artifact selection for %q in %s", name, lockName)
+		}
+		if err := validateRequirements(pin.Dependencies); err != nil {
+			return nil, fmt.Errorf("invalid dependencies for %s in %s: %w", name, lockName, err)
 		}
 	}
 	return &lock, nil
@@ -71,21 +75,20 @@ func (c Client) SameRegistry(lock *Lock) bool {
 }
 
 func (c Client) Check(lock *Lock, requests map[string]string) error {
-	if len(requests) != len(lock.Packages) {
-		return fmt.Errorf("dependencies do not match %s; run clide deps update", lockName)
-	}
 	if len(requests) > 0 && (!c.SameRegistry(lock) || c.Target != lock.Target) {
 		return fmt.Errorf("%s was generated for registry %q and target %s; run clide deps update", lockName, lock.Registry, lock.Target)
 	}
-	for name, request := range requests {
-		matches, err := constraint(request)
-		if err != nil {
-			return fmt.Errorf("dependency %s: %w", name, err)
-		}
-		pin, ok := lock.Packages[name]
-		v, _ := parseVersion(pin.Version)
-		if !ok || !matches(v) {
-			return fmt.Errorf("dependency %s@%s is not pinned; run clide deps update", name, request)
+	order, err := lock.LinkOrder(requests)
+	if err != nil {
+		return fmt.Errorf("%s: %w; run clide deps update", lockName, err)
+	}
+	if len(order) != len(lock.Packages) {
+		return fmt.Errorf("%s contains unused packages; run clide deps update", lockName)
+	}
+	all := requirements(requests, lock.Packages)
+	for _, name := range Names(all) {
+		if !accepts(all[name], lock.Packages[name].Version) {
+			return fmt.Errorf("%w; run clide deps update", cannotResolve(name, all[name], nil))
 		}
 	}
 	return nil

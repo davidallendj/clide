@@ -38,7 +38,17 @@ func init() {
 	cmd.Flags().StringVar(&dir, "dir", "./packages", "directory of versioned packages")
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8080", "TCP address to listen on")
 	group := &cobra.Command{Use: "registry", Short: "Run a CLIDE package registry"}
-	group.AddCommand(cmd)
+	var seedDir string
+	seed := &cobra.Command{
+		Use: "seed [package...]", Short: "Publish all or selected starter packages locally",
+		Long: "Publish the default starter catalog, or name packages individually. " +
+			"The larger boost, openssl, libcurl, and sdl packages are opt-in.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return deps.Seed(cmd.Context(), seedDir, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+		},
+	}
+	seed.Flags().StringVar(&seedDir, "dir", "./packages", "directory of versioned packages")
+	group.AddCommand(cmd, seed)
 	rootCmd.AddCommand(group)
 }
 

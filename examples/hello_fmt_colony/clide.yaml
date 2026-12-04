@@ -1,0 +1,6 @@
+name: hello_fmt_colony
+standard: c++17
+registry: http://127.0.0.1:8089
+dependencies:
+  fmt: 12.1.0
+  plf-colony: 0.1.0

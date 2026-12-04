@@ -70,24 +70,8 @@ func (p *Project) changeDependencies(ctx context.Context, desired map[string]str
 	if err != nil {
 		return err
 	}
-	next := c.NewLock()
-	for name, selected := range old.Packages {
-		if _, keeping := desired[name]; keeping && c.SameRegistry(old) && next.Target == old.Target {
-			next.Packages[name] = selected
-		}
-	}
-	for _, name := range resolve {
-		var previous deps.Release
-		if c.SameRegistry(old) {
-			previous = old.Packages[name]
-		}
-		pin, err := c.Resolve(ctx, name, desired[name], previous)
-		if err != nil {
-			return fmt.Errorf("resolve %s: %w", name, err)
-		}
-		next.Packages[name] = pin
-	}
-	if err := c.Check(next, desired); err != nil {
+	next, err := c.ResolveGraph(ctx, desired, old, resolve)
+	if err != nil {
 		return err
 	}
 	if maps.Equal(p.Config.Dependencies, desired) {
@@ -106,29 +90,90 @@ func (p *Project) changeDependencies(ctx context.Context, desired map[string]str
 	return nil
 }
 
-func (p *Project) buildDependencies(ctx context.Context, temp string, stdout, stderr io.Writer) ([]string, []string, error) {
+type dependencyInputs struct {
+	includes, archives, system, hostKeys []string
+}
+
+func gatherInputs(order []string, all map[string]dependencyInputs) dependencyInputs {
+	var result dependencyInputs
+	for _, name := range order {
+		input := all[name]
+		result.includes = append(result.includes, input.includes...)
+		result.archives = append(result.archives, input.archives...)
+		result.system = append(result.system, input.system...)
+		result.hostKeys = append(result.hostKeys, input.hostKeys...)
+	}
+	return result
+}
+
+func (p *Project) buildDependencies(ctx context.Context, compiler tool, cache string, stdout, stderr io.Writer) (dependencyInputs, error) {
 	lock, err := p.LockedDependencies()
 	if err != nil {
-		return nil, nil, err
+		return dependencyInputs{}, err
 	}
-	var includes, libraries []string
-	for _, name := range deps.Names(lock.Packages) {
+	roots := copyDependencies(p.Config.Dependencies)
+	for name := range roots {
+		if lock.Packages[name].Kind == deps.Executable {
+			delete(roots, name)
+		}
+	}
+	return p.prepareLibraries(ctx, compiler, cache, lock, roots, stdout, stderr)
+}
+
+func (p *Project) prepareLibraries(ctx context.Context, compiler tool, cache string, lock *deps.Lock, roots map[string]string, stdout, stderr io.Writer) (dependencyInputs, error) {
+	order, err := lock.LinkOrder(roots)
+	if err != nil {
+		return dependencyInputs{}, err
+	}
+	prepared := make(map[string]dependencyInputs)
+	for i := len(order) - 1; i >= 0; i-- {
+		name := order[i]
 		pin := lock.Packages[name]
-		if pin.Kind == deps.Executable {
-			continue
+		dir := filepath.Join(cache, "packages", pin.SHA256)
+		b, err := p.DependencyClient().LockedBundle(ctx, name, pin)
+		if err == nil && pin.Mode != "pkg-config" {
+			err = materializePackage(dir, b.Extract)
 		}
-		dir := filepath.Join(temp, "packages", name)
-		output := filepath.Join(temp, "lib"+name+".a")
-		b, artifact, err := p.prepareDependency(ctx, name, pin, dir, output, stdout, stderr)
 		if err != nil {
-			return nil, nil, fmt.Errorf("dependency %s: %w", name, err)
+			return dependencyInputs{}, fmt.Errorf("dependency %s: %w", name, err)
 		}
-		includes = append(includes, includeArgs(dir, b.Manifest.IncludeDirs)...)
-		if artifact != "" {
-			libraries = append(libraries, artifact)
+		input := dependencyInputs{includes: includeArgs(dir, b.Manifest.IncludeDirs), system: libraryFlags(b.Manifest.SystemLibraries)}
+		switch pin.Mode {
+		case "pkg-config":
+			input, err = p.systemInputs(ctx, b.Manifest.PkgConfig)
+			if err != nil {
+				return dependencyInputs{}, fmt.Errorf("dependency %s: %w", name, err)
+			}
+		case "prebuilt":
+			artifact := filepath.Join(dir, filepath.FromSlash(pin.Artifact))
+			if err := checkArchive(artifact); err != nil {
+				return dependencyInputs{}, fmt.Errorf("dependency %s: %w", name, err)
+			}
+			input.archives = []string{artifact}
+		case "source":
+			closure, err := lock.LinkOrder(pin.Dependencies)
+			if err != nil {
+				return dependencyInputs{}, err
+			}
+			buildDir := filepath.Join(cache, "libraries", pin.SHA256)
+			inherited := gatherInputs(closure, prepared)
+			archive, err := p.buildSourceLibrary(ctx, b.Manifest, compiler, dir, buildDir, inherited, stdout, stderr)
+			if err != nil {
+				return dependencyInputs{}, fmt.Errorf("dependency %s: %w", name, err)
+			}
+			input.archives = []string{archive}
 		}
+		prepared[name] = input
 	}
-	return includes, libraries, nil
+	return gatherInputs(order, prepared), nil
+}
+
+func libraryFlags(libraries []string) []string {
+	var flags []string
+	for _, library := range libraries {
+		flags = append(flags, "-l"+library)
+	}
+	return flags
 }
 
 func includeArgs(dir string, entries []string) []string {
@@ -137,33 +182,6 @@ func includeArgs(dir string, entries []string) []string {
 		args = append(args, "-I", filepath.Join(dir, filepath.FromSlash(entry)))
 	}
 	return args
-}
-
-func (p *Project) prepareDependency(ctx context.Context, name string, pin deps.Release, dir, output string, stdout, stderr io.Writer) (*deps.Bundle, string, error) {
-	b, err := p.DependencyClient().LockedBundle(ctx, name, pin)
-	if err != nil {
-		return nil, "", err
-	}
-	if err := b.Extract(dir); err != nil {
-		return nil, "", err
-	}
-	switch pin.Mode {
-	case "headers":
-		return b, "", nil
-	case "prebuilt":
-		file := filepath.Join(dir, filepath.FromSlash(pin.Artifact))
-		if pin.Kind == deps.StaticLibrary {
-			if err := checkArchive(file); err != nil {
-				return nil, "", err
-			}
-		}
-		return b, file, nil
-	case "source":
-		err := p.buildSourcePackage(ctx, b.Manifest, dir, output, stdout, stderr)
-		return b, output, err
-	default:
-		return nil, "", fmt.Errorf("unsupported package mode %q", pin.Mode)
-	}
 }
 
 func checkArchive(file string) error {
@@ -179,7 +197,7 @@ func checkArchive(file string) error {
 	return nil
 }
 
-func (p *Project) buildSourcePackage(ctx context.Context, m deps.Manifest, dir, output string, stdout, stderr io.Writer) error {
+func (p *Project) sourcePackageArgs(m deps.Manifest, dir string) ([]string, []string) {
 	args := p.compileArgs()
 	args = append(args, includeArgs(dir, m.IncludeDirs)...)
 	args = append(args, includeArgs(dir, m.Build.IncludeDirs)...)
@@ -187,35 +205,28 @@ func (p *Project) buildSourcePackage(ctx context.Context, m deps.Manifest, dir, 
 	for _, file := range m.Build.Sources {
 		sources = append(sources, filepath.Join(dir, filepath.FromSlash(file)))
 	}
-	run := func(program string, args ...string) error {
-		cmd := exec.CommandContext(ctx, program, args...)
-		cmd.Dir, cmd.Stdout, cmd.Stderr = p.Path, stdout, stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("%s: %w", program, err)
-		}
-		return nil
-	}
-	if m.Kind == deps.Executable {
-		args = append(args, sources...)
-		args = append(args, p.Config.LinkFlags...)
-		return run(p.compiler(), append(args, "-o", output)...)
-	}
-	// Keep objects in a separate directory from the extracted package.
-	objects, err := os.MkdirTemp(filepath.Dir(output), ".objects-*")
+	return args, sources
+}
+
+func (p *Project) buildSourceLibrary(ctx context.Context, m deps.Manifest, compiler tool, dir, buildDir string, inherited dependencyInputs, stdout, stderr io.Writer) (string, error) {
+	args, sources := p.sourcePackageArgs(m, dir)
+	args = append(args, inherited.includes...)
+	objects, err := p.compileUnits(ctx, compiler, filepath.Join(buildDir, "objects"), sources, args, fingerprint(inherited.hostKeys), stdout, stderr)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.RemoveAll(objects)
-	arArgs := []string{"rcs", output}
-	for i, source := range sources {
-		object := filepath.Join(objects, fmt.Sprintf("%d.o", i))
-		compile := append(append([]string(nil), args...), "-c", source, "-o", object)
-		if err := run(p.compiler(), compile...); err != nil {
-			return err
-		}
-		arArgs = append(arArgs, object)
+	ar, err := buildTool("ar")
+	if err != nil {
+		return "", err
 	}
-	return run("ar", arArgs...)
+	archive := filepath.Join(buildDir, "lib"+m.Name+".a")
+	key, err := productKey(ar, []string{"rcs"}, objects)
+	if err != nil {
+		return "", err
+	}
+	return archive, makeProduct(archive, key, func(temp string) error {
+		return runTool(ctx, p.Path, ar, stdout, stderr, append([]string{"rcs", temp}, objects...)...)
+	})
 }
 
 func (p *Project) ExecDependency(ctx context.Context, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -236,9 +247,37 @@ func (p *Project) ExecDependency(ctx context.Context, name string, args []string
 	if runtime.GOOS == "windows" {
 		output += ".exe"
 	}
-	_, executable, err := p.prepareDependency(ctx, name, pin, filepath.Join(temp, "package"), output, stdout, stderr)
+	dir := filepath.Join(temp, "package")
+	bundle, err := p.DependencyClient().LockedBundle(ctx, name, pin)
+	if err == nil {
+		err = bundle.Extract(dir)
+	}
 	if err != nil {
 		return fmt.Errorf("dependency %s: %w", name, err)
+	}
+	executable := output
+	if pin.Mode == "prebuilt" {
+		executable = filepath.Join(dir, filepath.FromSlash(pin.Artifact))
+	} else {
+		compiler, err := buildTool(p.compiler())
+		if err != nil {
+			return err
+		}
+		flags, sources := p.sourcePackageArgs(bundle.Manifest, dir)
+		cache := filepath.Join(filepath.Dir(p.Executable()), buildCache)
+		input, err := p.prepareLibraries(ctx, compiler, cache, lock, pin.Dependencies, stdout, stderr)
+		if err != nil {
+			return err
+		}
+		flags = append(flags, input.includes...)
+		flags = append(flags, sources...)
+		flags = append(flags, input.archives...)
+		flags = append(flags, libraryFlags(bundle.Manifest.SystemLibraries)...)
+		flags = append(flags, input.system...)
+		flags = append(flags, p.Config.LinkFlags...)
+		if err := runTool(ctx, p.Path, compiler, stdout, stderr, append(flags, "-o", output)...); err != nil {
+			return fmt.Errorf("dependency %s: %w", name, err)
+		}
 	}
 	if err := os.Chmod(executable, 0o755); err != nil {
 		return err

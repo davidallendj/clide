@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -54,6 +55,16 @@ type Release struct {
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
 	Selection
+	Dependencies map[string]string `json:"dependencies,omitempty"`
+}
+
+type registryStatus struct {
+	code         int
+	status, path string
+}
+
+func (e *registryStatus) Error() string {
+	return fmt.Sprintf("registry returned %s for %s", e.status, e.path)
 }
 
 func (c Client) fetch(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
@@ -73,7 +84,7 @@ func (c Client) fetch(ctx context.Context, endpoint string, limit int64) ([]byte
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("registry returned %s for %s", res.Status, endpoint)
+		return nil, &registryStatus{res.StatusCode, res.Status, endpoint}
 	}
 	return readLimited(res.Body, limit)
 }
@@ -104,72 +115,57 @@ func (c Client) cache(data []byte, hash string) error {
 	return config.WriteFile(path, data)
 }
 
-func (c Client) Resolve(ctx context.Context, name, request string, previous Release) (Release, error) {
-	if !ValidName(name) {
-		return Release{}, fmt.Errorf("invalid package name %q", name)
-	}
-	matches, err := constraint(request)
+func (c Client) versions(ctx context.Context, name string) ([]string, error) {
+	data, err := c.fetch(ctx, "/v1/packages/"+name+"/versions", maxJSON)
 	if err != nil {
+		return nil, err
+	}
+	var versions []string
+	if err := decodeJSON(data, &versions); err != nil {
+		return nil, fmt.Errorf("invalid registry version index: %w", err)
+	}
+	order := make(map[string]version)
+	var candidates []string
+	for _, s := range versions {
+		v, err := parseVersion(s)
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := order[s]; !exists {
+			order[s] = v
+			candidates = append(candidates, s)
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool { return order[candidates[j]].less(order[candidates[i]]) })
+	return candidates, nil
+}
+
+type unavailableRelease struct{ error }
+
+func (c Client) release(ctx context.Context, name, version, want string) (Release, error) {
+	data, err := c.archive(ctx, name, version, want)
+	if err != nil {
+		var status *registryStatus
+		if errors.As(err, &status) && status.code == http.StatusNotFound {
+			return Release{}, unavailableRelease{err}
+		}
 		return Release{}, err
 	}
-	var candidates []string
-	if _, err := parseVersion(request); err == nil {
-		candidates = []string{request}
-	} else {
-		data, err := c.fetch(ctx, "/v1/packages/"+name+"/versions", maxJSON)
-		if err != nil {
+	b, err := Inspect(data, name, version)
+	if err != nil {
+		return Release{}, fmt.Errorf("%s@%s: %w", name, version, err)
+	}
+	selected, err := b.Select(c.Target)
+	if err != nil {
+		return Release{}, unavailableRelease{fmt.Errorf("%s@%s: %w", name, version, err)}
+	}
+	hash := digest(data)
+	if want == "" {
+		if err := c.cache(data, hash); err != nil {
 			return Release{}, err
 		}
-		var versions []string
-		if err := decodeJSON(data, &versions); err != nil {
-			return Release{}, fmt.Errorf("invalid registry version index: %w", err)
-		}
-		order := make(map[string]version)
-		for _, s := range versions {
-			v, err := parseVersion(s)
-			if err != nil {
-				return Release{}, err
-			}
-			if _, exists := order[s]; matches(v) && !exists {
-				order[s] = v
-				candidates = append(candidates, s)
-			}
-		}
-		sort.Slice(candidates, func(i, j int) bool { return order[candidates[j]].less(order[candidates[i]]) })
 	}
-	var unavailable error
-	for _, s := range candidates {
-		want := ""
-		if previous.Version == s {
-			want = previous.SHA256
-		}
-		data, err := c.archive(ctx, name, s, want)
-		if err != nil {
-			return Release{}, err
-		}
-		b, err := Inspect(data, name, s)
-		if err != nil {
-			return Release{}, fmt.Errorf("%s@%s: %w", name, s, err)
-		}
-		selected, err := b.Select(c.Target)
-		if err != nil {
-			if unavailable == nil {
-				unavailable = fmt.Errorf("%s@%s: %w", name, s, err)
-			}
-			continue
-		}
-		hash := digest(data)
-		if want == "" {
-			if err := c.cache(data, hash); err != nil {
-				return Release{}, err
-			}
-		}
-		return Release{Version: s, SHA256: hash, Selection: selected}, nil
-	}
-	if unavailable != nil {
-		return Release{}, unavailable
-	}
-	return Release{}, fmt.Errorf("no release of %s matches %s", name, request)
+	return Release{Version: version, SHA256: hash, Selection: selected, Dependencies: b.Manifest.Dependencies}, nil
 }
 
 func (c Client) archive(ctx context.Context, name, version, hash string) ([]byte, error) {
@@ -221,6 +217,9 @@ func (c Client) LockedBundle(ctx context.Context, name string, release Release) 
 	}
 	if selected != release.Selection {
 		return nil, fmt.Errorf("selected artifact differs from clide.lock")
+	}
+	if !maps.Equal(b.Manifest.Dependencies, release.Dependencies) {
+		return nil, fmt.Errorf("package dependencies differ from clide.lock; run clide deps update")
 	}
 	return b, nil
 }

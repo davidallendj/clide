@@ -39,7 +39,11 @@ func init() {
 			}
 			for _, name := range deps.Names(lock.Packages) {
 				pin := lock.Packages[name]
-				fmt.Fprintf(cmd.OutOrStdout(), "%s@%s (%s; %s, requested %s)\n", name, pin.Version, pin.Kind, pin.Mode, p.Config.Dependencies[name])
+				scope := "transitive"
+				if requested, direct := p.Config.Dependencies[name]; direct {
+					scope = "requested " + requested
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "%s@%s (%s; %s, %s)\n", name, pin.Version, pin.Kind, pin.Mode, scope)
 			}
 			return nil
 		}),
