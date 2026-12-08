@@ -17,6 +17,15 @@ terminal. Both projects already point to port 8089 and start without dependencie
 
 ## Learn the workflow
 
+- [Mixed C/C++ targets](mixed_targets/): a generated header, a C static
+  library, a C++ command, and an independent test executable.
+
+- [Build GDPM](gdpm/): build an existing C++20 project using registry packages
+  and Linux development libraries.
+- [Run Godot](godot/): package the official Linux editor and launch a demo scene.
+- [Godot source-build probe](godot_source/): run upstream code generators
+  without SCons and compile their output with CLIDE.
+
 - [Build a greeting CLI from scratch](workspace_tutorial.md): create a
   workspace, scaffold C++ files, configure flags, and try incremental builds.
 - [Publish and manage packages](package_tutorial.md): publish two versions,

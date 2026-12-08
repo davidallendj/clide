@@ -87,6 +87,14 @@ system libraries.
 
 ## Configuration
 
+On Linux, `clide configure --kind shared-library` changes the output to
+`build/lib<name>.so`. CLIDE compiles the project and source-built dependencies
+as position-independent code; prebuilt static archives must already be
+position-independent if linked into the shared library. Use a host program
+to load it instead of `clide run`. `clide configure --kind executable`
+restores the default. The generated CMake scaffold is not updated by this
+setting.
+
 `clide configure` (alias `clide config`) shows the saved settings. Set them with
 flags or edit `clide.yaml`:
 
@@ -206,6 +214,10 @@ the installed SDK version. Changes to the reported version or flags invalidate
 the relevant build cache.
 
 ### More examples
+
+The [GDPM walkthrough](examples/gdpm/) uses additional default packages:
+`cxxopts`, `argparse`, `csv2`, `indicators`, `tabulate`, `doctest`, and the
+system recipes `libzip`, `readline`, `sqlite-system`, and `libcurl-system`.
 
 See the [examples guide](examples/README.md) for a shared registry setup and
 walkthroughs for the CLI11 greeting CLI and SQLite query.

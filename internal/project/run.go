@@ -7,7 +7,11 @@ import (
 )
 
 func (p *Project) Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	cmd := exec.CommandContext(ctx, p.Executable(), args...)
+	return p.RunOutput(ctx, p.OutputPath(), args, stdin, stdout, stderr)
+}
+
+func (p *Project) RunOutput(ctx context.Context, path string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = p.Path, stdin, stdout, stderr
 	return cmd.Run()
 }

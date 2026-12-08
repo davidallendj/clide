@@ -1,0 +1,23 @@
+name: mixed_targets
+generators:
+  version:
+    command: [python3, generate.py, version.txt, "{output}"]
+    inputs: [generate.py, version.txt]
+    output: build/generated/version.h
+targets:
+  core:
+    kind: static-library
+    generate: [version]
+    groups:
+      - sources: [src/version.c]
+        flags: [-std=c11, -Wall]
+  greet:
+    kind: executable
+    depends_on: [core]
+    groups:
+      - sources: [src/main.cpp]
+  check:
+    kind: executable
+    depends_on: [core]
+    groups:
+      - sources: [tests/check.cpp]

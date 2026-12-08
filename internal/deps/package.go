@@ -22,7 +22,7 @@ const (
 	SystemLibrary = "system-library"
 	Executable    = "executable"
 
-	maxArchive  = 64 << 20
+	maxArchive  = 128 << 20
 	maxExpanded = 256 << 20
 	maxJSON     = 1 << 20
 )

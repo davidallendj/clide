@@ -27,3 +27,24 @@ func TestSeedPreservesPublishedVersion(t *testing.T) {
 		t.Fatal("accepted an unknown starter package")
 	}
 }
+
+func TestSeedGDPMSystemPackages(t *testing.T) {
+	root := t.TempDir()
+	want := map[string]string{"libzip": "libzip", "readline": "readline", "sqlite-system": "sqlite3", "libcurl-system": "libcurl"}
+	if err := Seed(context.Background(), root, Names(want), io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for name, module := range want {
+		archive, err := os.ReadFile(filepath.Join(root, name, systemRecipeVersion+".zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := Inspect(archive, name, systemRecipeVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := b.Manifest; m.Kind != SystemLibrary || len(m.PkgConfig) != 1 || m.PkgConfig[0] != module {
+			t.Fatalf("unexpected recipe for %s: %+v", name, m)
+		}
+	}
+}

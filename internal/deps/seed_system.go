@@ -11,12 +11,16 @@ import (
 const systemRecipeVersion = "1.0.0"
 
 var systemCatalog = map[string]string{
-	"qt6-widgets": "Qt6Widgets",
-	"gtk4":        "gtk4",
-	"zlib":        "zlib",
-	"libpng":      "libpng",
-	"libxml2":     "libxml-2.0",
-	"libuv":       "libuv",
+	"libzip":         "libzip",
+	"readline":       "readline",
+	"sqlite-system":  "sqlite3",
+	"libcurl-system": "libcurl",
+	"qt6-widgets":    "Qt6Widgets",
+	"gtk4":           "gtk4",
+	"zlib":           "zlib",
+	"libpng":         "libpng",
+	"libxml2":        "libxml-2.0",
+	"libuv":          "libuv",
 }
 
 func seedSystemPackages(dir string, selected map[string]bool, out io.Writer) error {

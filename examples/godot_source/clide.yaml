@@ -1,0 +1,516 @@
+name: godot_source_probe
+standard: c++17
+# Match the upstream export-template disable options across all C++ groups.
+compile_flags:
+  - -D_3D_DISABLED
+  - -DADVANCED_GUI_DISABLED
+  - -DPHYSICS_2D_DISABLED
+  - -DPHYSICS_3D_DISABLED
+  - -DNAVIGATION_2D_DISABLED
+  - -DNAVIGATION_3D_DISABLED
+  - -DXR_DISABLED
+generators:
+  vrs-shader:
+    command: [python3, generate_bootstrap.py, rd-shader, servers/rendering/renderer_rd/shaders/effects/vrs.glsl, "{output}"]
+    inputs: [generate_bootstrap.py, glsl_builders.py, methods.py, servers/rendering/renderer_rd/shaders/effects/vrs.glsl]
+    output: build/generated/servers/rendering/renderer_rd/shaders/effects/vrs.glsl.gen.h
+  canvas-sdf-shader:
+    command: [python3, generate_bootstrap.py, rd-shader, servers/rendering/renderer_rd/shaders/canvas_sdf.glsl, "{output}"]
+    inputs: [generate_bootstrap.py, glsl_builders.py, methods.py, servers/rendering/renderer_rd/shaders/canvas_sdf.glsl]
+    output: build/generated/servers/rendering/renderer_rd/shaders/canvas_sdf.glsl.gen.h
+  platform-apis:
+    command: [python3, generate_bootstrap.py, platform, platform/platform_builders.py, "{output}"]
+    inputs: [generate_bootstrap.py, methods.py, platform_methods.py, misc/utility/color.py, core/core_builders.py, main/main_builders.py, core/extension/make_interface_dumper.py, platform/platform_builders.py]
+    output: build/generated/platform/register_platform_apis.gen.cpp
+  version-header:
+    command: [python3, generate_version.py, header, "{output}"]
+    inputs: [generate_version.py, core/core_builders.py, methods.py, platform_methods.py, misc/utility/color.py, version.py]
+    output: build/generated/core/version_generated.gen.h
+  version-source:
+    command: [python3, generate_version.py, source, "{output}"]
+    inputs: [generate_version.py, core/core_builders.py, methods.py, platform_methods.py, misc/utility/color.py, build/generated/core/version_generated.gen.h]
+    output: build/generated/core/version_hash.gen.cpp
+  modules-enabled:
+    command: [python3, generate_modules.py, enabled, modules.json, "{output}"]
+    inputs: [generate_modules.py, modules.json, modules/modules_builders.py, methods.py, platform_methods.py, misc/utility/color.py]
+    output: build/generated/modules/modules_enabled.gen.h
+  modules-registration:
+    command: [python3, generate_modules.py, registration, modules.json, "{output}"]
+    inputs: [generate_modules.py, modules.json, modules/modules_builders.py, methods.py, platform_methods.py, misc/utility/color.py, build/generated/modules/modules_enabled.gen.h]
+    output: build/generated/modules/register_module_types.gen.cpp
+  disabled-classes:
+    command: [python3, generate_modules.py, classes, modules.json, "{output}"]
+    inputs: [generate_modules.py, modules.json, core/core_builders.py, modules/modules_builders.py, methods.py, platform_methods.py, misc/utility/color.py]
+    output: build/generated/core/disabled_classes.gen.h
+  virtual-calls:
+    command: [python3, generate_modules.py, virtuals, modules.json, "{output}"]
+    inputs: [generate_modules.py, modules.json, core/object/make_virtuals.py, modules/modules_builders.py, core/core_builders.py, methods.py, platform_methods.py, misc/utility/color.py]
+    output: build/generated/core/object/gdvirtual.gen.inc
+  certificates:
+    command: [python3, generate_modules.py, certificates, thirdparty/certs/ca-certificates.crt, "{output}"]
+    inputs: [generate_modules.py, thirdparty/certs/ca-certificates.crt, core/object/make_virtuals.py, modules/modules_builders.py, core/core_builders.py, methods.py, platform_methods.py, misc/utility/color.py]
+    output: build/generated/core/io/certs_compressed.gen.h
+  extension-wrappers:
+    command: [python3, generate_modules.py, wrappers, modules.json, "{output}"]
+    inputs: [generate_modules.py, core/extension/make_wrappers.py, methods.py, version.py]
+    output: build/generated/core/extension/ext_wrappers.gen.inc
+  script-key:
+    command: [python3, generate_modules.py, script-key, modules.json, "{output}"]
+    inputs: [generate_modules.py, core/core_builders.py, methods.py]
+    output: build/generated/core/script_encryption_key.gen.cpp
+  extension-interface:
+    command: [python3, generate_bootstrap.py, interface, core/extension/gdextension_interface.h, "{output}"]
+    inputs: [generate_bootstrap.py, methods.py, platform_methods.py, misc/utility/color.py, main/main_builders.py, core/extension/make_interface_dumper.py, core/extension/gdextension_interface.h]
+    output: build/generated/core/extension/gdextension_interface_dump.gen.h
+  startup-icon:
+    command: [python3, generate_bootstrap.py, icon, main/app_icon.png, "{output}"]
+    inputs: [generate_bootstrap.py, methods.py, platform_methods.py, misc/utility/color.py, main/main_builders.py, core/extension/make_interface_dumper.py, main/app_icon.png]
+    output: build/generated/main/app_icon.gen.h
+  startup-splash:
+    command: [python3, generate_bootstrap.py, splash, main/splash.png, "{output}"]
+    inputs: [generate_bootstrap.py, methods.py, platform_methods.py, misc/utility/color.py, main/main_builders.py, core/extension/make_interface_dumper.py, main/splash.png]
+    output: build/generated/main/splash.gen.h
+  authors:
+    command: [python3, generate_bootstrap.py, authors, AUTHORS.md, "{output}"]
+    inputs: [generate_bootstrap.py, methods.py, core/core_builders.py, AUTHORS.md]
+    output: build/generated/core/authors.gen.h
+  donors:
+    command: [python3, generate_bootstrap.py, donors, DONORS.md, "{output}"]
+    inputs: [generate_bootstrap.py, methods.py, core/core_builders.py, DONORS.md]
+    output: build/generated/core/donors.gen.h
+  license:
+    command: [python3, generate_bootstrap.py, license, COPYRIGHT.txt, "{output}"]
+    inputs: [generate_bootstrap.py, methods.py, core/core_builders.py, COPYRIGHT.txt, LICENSE.txt]
+    output: build/generated/core/license.gen.h
+targets:
+  godot-renderer-dummy:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - servers/rendering/dummy/storage/light_storage.cpp
+          - servers/rendering/dummy/storage/material_storage.cpp
+          - servers/rendering/dummy/storage/mesh_storage.cpp
+          - servers/rendering/dummy/storage/texture_storage.cpp
+          - servers/rendering/dummy/storage/utilities.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-scene-loading:
+    kind: static-library
+    depends_on: [godot-scene-main]
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - scene/property_list_helper.cpp
+          - scene/property_utils.cpp
+          - scene/register_scene_types.cpp
+          - scene/resources/image_texture.cpp
+          - scene/resources/packed_scene.cpp
+          - scene/resources/resource_format_text.cpp
+          - scene/resources/texture.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-png-drivers:
+    kind: static-library
+    depends_on: [godot-compression]
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - drivers/register_driver_types.cpp
+          - drivers/png/image_loader_png.cpp
+          - drivers/png/png_driver_common.cpp
+          - drivers/png/resource_saver_png.cpp
+        flags: [-I., -Iplatform/linuxbsd, -Ithirdparty/libpng, -Ithirdparty/zlib, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+      - sources:
+          - thirdparty/libpng/png.c
+          - thirdparty/libpng/pngerror.c
+          - thirdparty/libpng/pngget.c
+          - thirdparty/libpng/pngmem.c
+          - thirdparty/libpng/pngpread.c
+          - thirdparty/libpng/pngread.c
+          - thirdparty/libpng/pngrio.c
+          - thirdparty/libpng/pngrtran.c
+          - thirdparty/libpng/pngrutil.c
+          - thirdparty/libpng/pngset.c
+          - thirdparty/libpng/pngtrans.c
+          - thirdparty/libpng/pngwio.c
+          - thirdparty/libpng/pngwrite.c
+          - thirdparty/libpng/pngwtran.c
+          - thirdparty/libpng/pngwutil.c
+          - thirdparty/libpng/intel/intel_init.c
+          - thirdparty/libpng/intel/filter_sse2_intrinsics.c
+        flags: [-Ithirdparty/libpng, -Ithirdparty/zlib, -DPNG_INTEL_SSE]
+  godot-scene-main:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - scene/main/canvas_item.cpp
+          - scene/main/canvas_layer.cpp
+          - scene/main/http_request.cpp
+          - scene/main/instance_placeholder.cpp
+          - scene/main/missing_node.cpp
+          - scene/main/multiplayer_api.cpp
+          - scene/main/multiplayer_peer.cpp
+          - scene/main/node.cpp
+          - scene/main/resource_preloader.cpp
+          - scene/main/scene_tree.cpp
+          - scene/main/scene_tree_fti.cpp
+          - scene/main/scene_tree_fti_tests.cpp
+          - scene/main/shader_globals_override.cpp
+          - scene/main/status_indicator.cpp
+          - scene/main/timer.cpp
+          - scene/main/viewport.cpp
+          - scene/main/window.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-server-interfaces:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers, vrs-shader, canvas-sdf-shader]
+    groups:
+      - sources:
+          - servers/audio_server.cpp
+          - servers/camera_server.cpp
+          - servers/display_server.cpp
+          - servers/navigation_server_2d.cpp
+          - servers/navigation_server_3d.cpp
+          - servers/rendering_server.cpp
+          - servers/register_server_types.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-text-server:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources: [servers/text_server.cpp, servers/text/text_server_extension.cpp]
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-platform-apis:
+    kind: static-library
+    generate: [platform-apis]
+    groups:
+      - sources: [build/generated/platform/register_platform_apis.gen.cpp]
+        flags: [-Iplatform]
+  godot-core-support:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - core/core_bind.cpp
+          - core/core_constants.cpp
+          - core/doc_data.cpp
+          - core/register_core_types.cpp
+          - core/debugger/debugger_marshalls.cpp
+          - core/debugger/engine_debugger.cpp
+          - core/debugger/engine_profiler.cpp
+          - core/debugger/local_debugger.cpp
+          - core/debugger/remote_debugger.cpp
+          - core/debugger/remote_debugger_peer.cpp
+          - core/debugger/script_debugger.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+      - sources: [core/crypto/aes_context.cpp, core/crypto/crypto.cpp, core/crypto/crypto_core.cpp, core/crypto/hashing_context.cpp]
+        flags: [-I., -Iplatform/linuxbsd, -Ithirdparty/mbedtls/include, '-DMBEDTLS_CONFIG_FILE="thirdparty/mbedtls/include/godot_core_mbedtls_config.h"', -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+      - sources:
+          - thirdparty/mbedtls/library/aes.c
+          - thirdparty/mbedtls/library/base64.c
+          - thirdparty/mbedtls/library/constant_time.c
+          - thirdparty/mbedtls/library/ctr_drbg.c
+          - thirdparty/mbedtls/library/entropy.c
+          - thirdparty/mbedtls/library/md.c
+          - thirdparty/mbedtls/library/md5.c
+          - thirdparty/mbedtls/library/sha1.c
+          - thirdparty/mbedtls/library/sha256.c
+          - thirdparty/mbedtls/library/godot_core_mbedtls_platform.c
+        flags: [-I., -Ithirdparty/mbedtls/include, '-DMBEDTLS_CONFIG_FILE="thirdparty/mbedtls/include/godot_core_mbedtls_config.h"']
+  godot-core-types:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - core/object/callable_method_pointer.cpp
+          - core/object/class_db.cpp
+          - core/object/message_queue.cpp
+          - core/object/method_bind.cpp
+          - core/object/object.cpp
+          - core/object/ref_counted.cpp
+          - core/object/script_backtrace.cpp
+          - core/object/script_instance.cpp
+          - core/object/script_language.cpp
+          - core/object/script_language_extension.cpp
+          - core/object/undo_redo.cpp
+          - core/object/worker_thread_pool.cpp
+          - core/variant/array.cpp
+          - core/variant/callable.cpp
+          - core/variant/callable_bind.cpp
+          - core/variant/dictionary.cpp
+          - core/variant/variant.cpp
+          - core/variant/variant_call.cpp
+          - core/variant/variant_callable.cpp
+          - core/variant/variant_construct.cpp
+          - core/variant/variant_destruct.cpp
+          - core/variant/variant_op.cpp
+          - core/variant/variant_parser.cpp
+          - core/variant/variant_setget.cpp
+          - core/variant/variant_utility.cpp
+          - core/string/fuzzy_search.cpp
+          - core/string/node_path.cpp
+          - core/string/optimized_translation.cpp
+          - core/string/print_string.cpp
+          - core/string/string_builder.cpp
+          - core/string/string_name.cpp
+          - core/string/translation.cpp
+          - core/string/translation_domain.cpp
+          - core/string/translation_po.cpp
+          - core/string/translation_server.cpp
+          - core/string/ustring.cpp
+          - core/templates/a_hash_map.cpp
+          - core/templates/command_queue_mt.cpp
+          - core/templates/interpolated_property.cpp
+          - core/templates/rid_owner.cpp
+          - core/input/input.cpp
+          - core/input/input_event.cpp
+          - core/input/input_event_codec.cpp
+          - core/input/input_map.cpp
+          - core/input/shortcut.cpp
+          - core/extension/extension_api_dump.cpp
+          - core/extension/gdextension.cpp
+          - core/extension/gdextension_interface.cpp
+          - core/extension/gdextension_library_loader.cpp
+          - core/extension/gdextension_manager.cpp
+          - core/extension/gdextension_special_compat_hashes.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-core-io:
+    kind: static-library
+    depends_on: [godot-compression]
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - core/io/compression.cpp
+          - core/io/config_file.cpp
+          - core/io/dir_access.cpp
+          - core/io/dtls_server.cpp
+          - core/io/file_access_compressed.cpp
+          - core/io/file_access.cpp
+          - core/io/file_access_encrypted.cpp
+          - core/io/file_access_memory.cpp
+          - core/io/file_access_pack.cpp
+          - core/io/file_access_zip.cpp
+          - core/io/http_client.cpp
+          - core/io/http_client_tcp.cpp
+          - core/io/image.cpp
+          - core/io/image_loader.cpp
+          - core/io/ip_address.cpp
+          - core/io/ip.cpp
+          - core/io/json.cpp
+          - core/io/logger.cpp
+          - core/io/marshalls.cpp
+          - core/io/missing_resource.cpp
+          - core/io/net_socket.cpp
+          - core/io/packed_data_container.cpp
+          - core/io/packet_peer.cpp
+          - core/io/packet_peer_dtls.cpp
+          - core/io/packet_peer_udp.cpp
+          - core/io/pck_packer.cpp
+          - core/io/plist.cpp
+          - core/io/remote_filesystem_client.cpp
+          - core/io/resource.cpp
+          - core/io/resource_format_binary.cpp
+          - core/io/resource_importer.cpp
+          - core/io/resource_loader.cpp
+          - core/io/resource_saver.cpp
+          - core/io/resource_uid.cpp
+          - core/io/stream_peer.cpp
+          - core/io/stream_peer_gzip.cpp
+          - core/io/stream_peer_tcp.cpp
+          - core/io/stream_peer_tls.cpp
+          - core/io/tcp_server.cpp
+          - core/io/translation_loader_po.cpp
+          - core/io/udp_server.cpp
+          - core/io/xml_parser.cpp
+          - core/io/zip_io.cpp
+        flags: [-I., -Iplatform/linuxbsd, -Ithirdparty/zlib, -Ithirdparty/zstd, -DZSTD_STATIC_LINKING_ONLY, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+      - sources: [thirdparty/misc/fastlz.c, thirdparty/misc/r128.c, thirdparty/misc/smaz.c, thirdparty/misc/pcg.cpp, thirdparty/misc/polypartition.cpp, thirdparty/misc/smolv.cpp]
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-core-math:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - core/math/aabb.cpp
+          - core/math/a_star.cpp
+          - core/math/a_star_grid_2d.cpp
+          - core/math/basis.cpp
+          - core/math/color.cpp
+          - core/math/convex_hull.cpp
+          - core/math/dynamic_bvh.cpp
+          - core/math/expression.cpp
+          - core/math/face3.cpp
+          - core/math/geometry_2d.cpp
+          - core/math/geometry_3d.cpp
+          - core/math/math_fieldwise.cpp
+          - core/math/math_funcs.cpp
+          - core/math/plane.cpp
+          - core/math/projection.cpp
+          - core/math/quaternion.cpp
+          - core/math/quick_hull.cpp
+          - core/math/random_number_generator.cpp
+          - core/math/random_pcg.cpp
+          - core/math/rect2.cpp
+          - core/math/rect2i.cpp
+          - core/math/static_raycaster.cpp
+          - core/math/transform_2d.cpp
+          - core/math/transform_3d.cpp
+          - core/math/transform_interpolator.cpp
+          - core/math/triangle_mesh.cpp
+          - core/math/triangulate.cpp
+          - core/math/vector2.cpp
+          - core/math/vector2i.cpp
+          - core/math/vector3.cpp
+          - core/math/vector3i.cpp
+          - core/math/vector4.cpp
+          - core/math/vector4i.cpp
+        flags: [-I., -Iplatform/linuxbsd, -Ithirdparty/clipper2/include, -DCLIPPER2_ENABLED, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+      - sources: [thirdparty/clipper2/src/clipper.engine.cpp, thirdparty/clipper2/src/clipper.offset.cpp, thirdparty/clipper2/src/clipper.rectclip.cpp]
+        flags: [-Ithirdparty/clipper2/include, -DCLIPPER2_ENABLED]
+  godot-compression:
+    kind: static-library
+    groups:
+      - sources:
+          - thirdparty/zlib/adler32.c
+          - thirdparty/zlib/compress.c
+          - thirdparty/zlib/crc32.c
+          - thirdparty/zlib/deflate.c
+          - thirdparty/zlib/inffast.c
+          - thirdparty/zlib/inflate.c
+          - thirdparty/zlib/inftrees.c
+          - thirdparty/zlib/trees.c
+          - thirdparty/zlib/uncompr.c
+          - thirdparty/zlib/zutil.c
+          - thirdparty/minizip/ioapi.c
+          - thirdparty/minizip/unzip.c
+          - thirdparty/minizip/zip.c
+        flags: [-Ithirdparty/zlib]
+      - sources:
+          - thirdparty/zstd/common/debug.c
+          - thirdparty/zstd/common/entropy_common.c
+          - thirdparty/zstd/common/error_private.c
+          - thirdparty/zstd/common/fse_decompress.c
+          - thirdparty/zstd/common/pool.c
+          - thirdparty/zstd/common/threading.c
+          - thirdparty/zstd/common/xxhash.c
+          - thirdparty/zstd/common/zstd_common.c
+          - thirdparty/zstd/compress/fse_compress.c
+          - thirdparty/zstd/compress/hist.c
+          - thirdparty/zstd/compress/huf_compress.c
+          - thirdparty/zstd/compress/zstd_compress.c
+          - thirdparty/zstd/compress/zstd_double_fast.c
+          - thirdparty/zstd/compress/zstd_fast.c
+          - thirdparty/zstd/compress/zstd_lazy.c
+          - thirdparty/zstd/compress/zstd_ldm.c
+          - thirdparty/zstd/compress/zstd_opt.c
+          - thirdparty/zstd/compress/zstd_preSplit.c
+          - thirdparty/zstd/compress/zstdmt_compress.c
+          - thirdparty/zstd/compress/zstd_compress_literals.c
+          - thirdparty/zstd/compress/zstd_compress_sequences.c
+          - thirdparty/zstd/compress/zstd_compress_superblock.c
+          - thirdparty/zstd/decompress/huf_decompress.c
+          - thirdparty/zstd/decompress/zstd_ddict.c
+          - thirdparty/zstd/decompress/zstd_decompress_block.c
+          - thirdparty/zstd/decompress/zstd_decompress.c
+          - thirdparty/zstd/decompress/huf_decompress_amd64.S
+        flags: [-Ithirdparty/zstd, -Ithirdparty/zstd/common, -DZSTD_STATIC_LINKING_ONLY]
+  godot-compression-probe:
+    kind: executable
+    depends_on: [godot-compression]
+    groups:
+      - sources: [clide_compression_probe.cpp]
+        flags: [-Ithirdparty/zlib, -Ithirdparty/zstd]
+    link_flags: [-pthread]
+  godot-unix-drivers:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - drivers/unix/dir_access_unix.cpp
+          - drivers/unix/file_access_unix.cpp
+          - drivers/unix/file_access_unix_pipe.cpp
+          - drivers/unix/ip_unix.cpp
+          - drivers/unix/net_socket_unix.cpp
+          - drivers/unix/os_unix.cpp
+          - drivers/unix/syslog_logger.cpp
+          - drivers/unix/thread_posix.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64, -pthread]
+  godot-core-runtime:
+    kind: static-library
+    generate: [version-source, modules-enabled, disabled-classes, virtual-calls, extension-wrappers, authors, donors, license, script-key]
+    groups:
+      - sources:
+          - build/generated/core/version_hash.gen.cpp
+          - build/generated/core/script_encryption_key.gen.cpp
+          - core/config/engine.cpp
+          - core/config/project_settings.cpp
+          - core/error/error_list.cpp
+          - core/error/error_macros.cpp
+          - core/os/keyboard.cpp
+          - core/os/main_loop.cpp
+          - core/os/memory.cpp
+          - core/os/midi_driver.cpp
+          - core/os/mutex.cpp
+          - core/os/os.cpp
+          - core/os/thread.cpp
+          - core/os/thread_safe.cpp
+          - core/os/time.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-bootstrap:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers, extension-interface, startup-icon, startup-splash]
+    groups:
+      - sources: [main/main.cpp, main/main_timer_sync.cpp, main/performance.cpp, main/steam_tracker.cpp]
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-script-modules:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, extension-wrappers]
+    groups:
+      - sources:
+          - modules/gdscript/gdscript.cpp
+          - modules/gdscript/gdscript_analyzer.cpp
+          - modules/gdscript/gdscript_byte_codegen.cpp
+          - modules/gdscript/gdscript_cache.cpp
+          - modules/gdscript/gdscript_compiler.cpp
+          - modules/gdscript/gdscript_disassembler.cpp
+          - modules/gdscript/gdscript_editor.cpp
+          - modules/gdscript/gdscript_function.cpp
+          - modules/gdscript/gdscript_lambda_callable.cpp
+          - modules/gdscript/gdscript_parser.cpp
+          - modules/gdscript/gdscript_rpc_callable.cpp
+          - modules/gdscript/gdscript_tokenizer.cpp
+          - modules/gdscript/gdscript_tokenizer_buffer.cpp
+          - modules/gdscript/gdscript_utility_callable.cpp
+          - modules/gdscript/gdscript_utility_functions.cpp
+          - modules/gdscript/gdscript_vm.cpp
+          - modules/gdscript/gdscript_warning.cpp
+          - modules/gdscript/register_types.cpp
+          - modules/text_server_fb/register_types.cpp
+          - modules/text_server_fb/text_server_fb.cpp
+          - modules/text_server_fb/thorvg_svg_in_ot.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DGODOT_MODULE, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-linux-entry:
+    kind: static-library
+    generate: [version-header, modules-enabled, disabled-classes, virtual-calls, certificates]
+    groups:
+      - sources:
+          - platform/linuxbsd/godot_linuxbsd.cpp
+          - platform/linuxbsd/os_linuxbsd.cpp
+          - platform/linuxbsd/crash_handler_linuxbsd.cpp
+          - platform/linuxbsd/freedesktop_portal_desktop.cpp
+          - platform/linuxbsd/freedesktop_screensaver.cpp
+          - platform/linuxbsd/freedesktop_at_spi_monitor.cpp
+        flags: [-I., -Iplatform/linuxbsd, -DLINUXBSD_ENABLED, -DUNIX_ENABLED, -D_FILE_OFFSET_BITS=64]
+  godot-module-registration:
+    kind: static-library
+    depends_on: [godot-script-modules]
+    generate: [modules-registration]
+    groups:
+      - sources: [build/generated/modules/register_module_types.gen.cpp]
+        flags: [-I., -Imodules, -DGODOT_MODULE]
+  godot-version:
+    kind: executable
+    generate: [version-source]
+    groups:
+      - sources: [clide_version_probe.cpp, build/generated/core/version_hash.gen.cpp]
+        flags: [-I.]

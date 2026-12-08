@@ -9,7 +9,7 @@ import (
 )
 
 func init() {
-	var compiler, standard, registry, abi string
+	var compiler, standard, registry, abi, kind string
 	var compileFlags, linkFlags []string
 	cmd := &cobra.Command{
 		Use: "configure", Aliases: []string{"config"}, Short: "Show or update the project build settings", Args: cobra.NoArgs,
@@ -17,12 +17,16 @@ func init() {
 	flags := cmd.Flags()
 	flags.StringVar(&compiler, "compiler", "", "compiler executable (empty uses CXX or c++)")
 	flags.StringVar(&standard, "std", "", "C++ standard, for example c++20")
+	flags.StringVar(&kind, "kind", "", "project output: executable or shared-library (Linux)")
 	flags.StringVar(&registry, "registry", "", "dependency registry base URL")
 	flags.StringVar(&abi, "abi", "", "prebuilt dependency ABI label (empty uses default)")
 	flags.StringArrayVar(&compileFlags, "compile-flag", nil, "compiler argument (repeatable; replaces the saved list)")
 	flags.StringArrayVar(&linkFlags, "link-flag", nil, "linker argument (repeatable; replaces the saved list)")
 	rootCmd.AddCommand(inProject(cmd, func(cmd *cobra.Command, p *project.Project, _ []string) error {
-		switchFlags := []string{"compiler", "std", "compile-flag", "link-flag", "registry", "abi"}
+		switchFlags := []string{"compiler", "std", "kind", "compile-flag", "link-flag", "registry", "abi"}
+		if flags.Changed("kind") {
+			p.Config.Kind = kind
+		}
 		if flags.Changed("compiler") {
 			p.Config.Compiler = compiler
 		}

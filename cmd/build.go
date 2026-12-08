@@ -51,6 +51,13 @@ func selectProject(name string) (*project.Project, error) {
 }
 
 func build(cmd *cobra.Command, p *project.Project, _ []string) error {
+	target, err := cmd.Flags().GetString("target")
+	if err != nil {
+		return err
+	}
+	if target != "" || len(p.Config.Targets) > 0 {
+		return p.BuildTargets(cmd.Context(), target, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	}
 	linked, err := p.Build(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 	if err != nil {
 		return err
@@ -59,12 +66,14 @@ func build(cmd *cobra.Command, p *project.Project, _ []string) error {
 	if linked {
 		status = "Built:"
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), status, p.Executable())
+	fmt.Fprintln(cmd.OutOrStdout(), status, p.OutputPath())
 	return nil
 }
 
 func init() {
-	rootCmd.AddCommand(inProject(&cobra.Command{
+	cmd := &cobra.Command{
 		Use: "build", Short: "Compile and link the project", Args: cobra.NoArgs,
-	}, build))
+	}
+	cmd.Flags().String("target", "", "build only this declared target and its dependencies")
+	rootCmd.AddCommand(inProject(cmd, build))
 }

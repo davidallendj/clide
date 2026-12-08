@@ -1,0 +1,21 @@
+name: gdpm
+compiler: g++
+standard: c++20
+registry: http://127.0.0.1:8089
+compile_flags: [-DRAPIDJSON_HAS_STDSTRING=1, -pthread, -fpermissive]
+link_flags: [-pthread]
+targets:
+  core:
+    kind: static-library
+    groups:
+      - sources: [src/cache.cpp, src/config.cpp, src/http.cpp, src/package.cpp, src/package_manager.cpp, src/remote.cpp, src/rest_api.cpp, src/utils.cpp, src/version.cpp]
+  gdpm:
+    kind: executable
+    depends_on: [core]
+    groups:
+      - sources: [src/main.cpp]
+  gdpm-tests:
+    kind: executable
+    depends_on: [core]
+    groups:
+      - sources: [tests/basic.cpp, tests/plugin.cpp]

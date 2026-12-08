@@ -126,10 +126,10 @@ func (p *Project) buildDependencies(ctx context.Context, compiler tool, cache st
 			delete(roots, name)
 		}
 	}
-	return p.prepareLibraries(ctx, compiler, cache, lock, roots, stdout, stderr)
+	return p.prepareLibraries(ctx, compiler, cache, lock, roots, p.IsSharedLibrary(), stdout, stderr)
 }
 
-func (p *Project) prepareLibraries(ctx context.Context, compiler tool, cache string, lock *deps.Lock, roots map[string]string, stdout, stderr io.Writer) (dependencyInputs, error) {
+func (p *Project) prepareLibraries(ctx context.Context, compiler tool, cache string, lock *deps.Lock, roots map[string]string, pic bool, stdout, stderr io.Writer) (dependencyInputs, error) {
 	order, err := lock.LinkOrder(roots)
 	if err != nil {
 		return dependencyInputs{}, err
@@ -166,7 +166,7 @@ func (p *Project) prepareLibraries(ctx context.Context, compiler tool, cache str
 			}
 			buildDir := filepath.Join(cache, "libraries", pin.SHA256)
 			inherited := gatherInputs(closure, prepared)
-			archive, err := p.buildSourceLibrary(ctx, b.Manifest, compiler, dir, buildDir, inherited, stdout, stderr)
+			archive, err := p.buildSourceLibrary(ctx, b.Manifest, compiler, dir, buildDir, inherited, pic, stdout, stderr)
 			if err != nil {
 				return dependencyInputs{}, fmt.Errorf("dependency %s: %w", name, err)
 			}
@@ -217,9 +217,12 @@ func (p *Project) sourcePackageArgs(m deps.Manifest, dir string) ([]string, []st
 	return args, sources
 }
 
-func (p *Project) buildSourceLibrary(ctx context.Context, m deps.Manifest, compiler tool, dir, buildDir string, inherited dependencyInputs, stdout, stderr io.Writer) (string, error) {
+func (p *Project) buildSourceLibrary(ctx context.Context, m deps.Manifest, compiler tool, dir, buildDir string, inherited dependencyInputs, pic bool, stdout, stderr io.Writer) (string, error) {
 	args, sources := p.sourcePackageArgs(m, dir)
 	args = append(args, inherited.includes...)
+	if pic {
+		args = append(args, "-fPIC")
+	}
 	objects, err := p.compileUnits(ctx, compiler, filepath.Join(buildDir, "objects"), sources, args, fingerprint(inherited.hostKeys), stdout, stderr)
 	if err != nil {
 		return "", err
@@ -273,8 +276,8 @@ func (p *Project) ExecDependency(ctx context.Context, name string, args []string
 			return err
 		}
 		flags, sources := p.sourcePackageArgs(bundle.Manifest, dir)
-		cache := filepath.Join(filepath.Dir(p.Executable()), buildCache)
-		input, err := p.prepareLibraries(ctx, compiler, cache, lock, pin.Dependencies, stdout, stderr)
+		cache := filepath.Join(filepath.Dir(p.OutputPath()), buildCache)
+		input, err := p.prepareLibraries(ctx, compiler, cache, lock, pin.Dependencies, false, stdout, stderr)
 		if err != nil {
 			return err
 		}

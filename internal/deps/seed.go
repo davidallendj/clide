@@ -27,6 +27,16 @@ func githubArchive(repo, ref string) string {
 }
 
 var starters = []starter{
+	{"cxxopts", "3.3.1", githubArchive("jarro2783/cxxopts", "v3.3.1"),
+		"f35f27daa5f6fab84e4fffd02fc171cae085b14647e19687357394c1fe90ce6a", "cxxopts-3.3.1/",
+		[][2]string{{"include/cxxopts.hpp", "include/cxxopts.hpp"}, {"LICENSE", "LICENSE"}}, nil},
+	{"doctest", "2.4.12", githubArchive("doctest/doctest", "v2.4.12"),
+		"7a7afb5f70d0b749d49ddfcb8a454299a8fcd53e9db9c131abe99b456e88a1fe", "doctest-2.4.12/",
+		[][2]string{{"doctest/doctest.h", "include/doctest.h"}, {"doctest/doctest.h", "include/doctest/doctest.h"}, {"LICENSE.txt", "LICENSE.txt"}}, nil},
+	snapshot("argparse", "557948f1236db9e27089959de837cc23de6c6bbd", "7185397b4541b3776484070b7776dcdc627a37d1825994ea83d13cdb79d185f4"),
+	snapshot("csv2", "12989a1f0517c61aa273d4514f6364be79d2a211", "3b8c14cf1f8df9db57cbcebe6f880cd34094e7d282eac1931ca91b090cf700dd"),
+	snapshot("indicators", "222382c3a6abbce32503792c59826063660ddb56", "8d6a0fdc16ac82a9e29f3b6670567a4d0fce1eb3be2f308cdffd183a8e4db19e"),
+	snapshot("tabulate", "b35db4cce50a4b296290b0ae827305cdeb23751e", "15457f9a4060b451679d2f7b80551b2077ac21ba5b1e222dc18cff703cd25941"),
 	{"fmt", "12.1.0", githubArchive("fmtlib/fmt", "12.1.0"),
 		"e6a2b43c6ec4779fb53b15b705f7c20b4eb9d5ae35784d610ac6daec30737019", "fmt-12.1.0/",
 		[][2]string{{"include/fmt/", "include/fmt/"}, {"LICENSE", "LICENSE"}}, []string{"src/format.cc", "src/os.cc"}},
@@ -50,6 +60,20 @@ var starters = []starter{
 		"6316b11ca494aaadf4da5d747451cc40350d4cfb715a58c5dac26d38ca4f74b2", "plf_colony-812eca4bb2843b4443d75f183bdae61a39a14832/",
 		[][2]string{{"plf_colony.h", "include/plf_colony.h"}, {"plf_tools.h", "include/plf_tools.h"},
 			{"plf_tools_undef.h", "include/plf_tools_undef.h"}, {"LICENSE.md", "LICENSE.md"}}, nil},
+}
+
+// These snapshots match GDPM's submodule revisions.
+func snapshot(name, commit, sha string) starter {
+	licenses := map[string][]string{
+		"csv2": {"LICENSE.mio"}, "indicators": {"LICENSE.termcolor"},
+		"tabulate": {"LICENSE.optional-lite", "LICENSE.termcolor", "LICENSE.variant-lite"},
+	}
+	files := [][2]string{{"include/", "include/"}, {"LICENSE", "LICENSE"}}
+	for _, license := range licenses[name] {
+		files = append(files, [2]string{license, license})
+	}
+	return starter{name, "0.1.0", githubArchive("p-ranav/"+name, commit), sha, name + "-" + commit + "/",
+		files, nil}
 }
 
 // Seed publishes only missing releases from the pinned catalog.

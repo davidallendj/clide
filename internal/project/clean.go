@@ -7,7 +7,10 @@ import (
 )
 
 func (p *Project) Clean() error {
-	path := p.Executable()
+	return RemoveOutput(p.OutputPath())
+}
+
+func RemoveOutput(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

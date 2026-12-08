@@ -81,6 +81,15 @@ func (p *Project) Save() error {
 }
 
 func (p *Project) validate() error {
+	switch p.Config.Kind {
+	case "", "executable":
+	case "shared-library":
+		if runtime.GOOS != "linux" {
+			return fmt.Errorf("shared-library projects currently require Linux")
+		}
+	default:
+		return fmt.Errorf("unknown project kind %q (use executable or shared-library)", p.Config.Kind)
+	}
 	if !projectName.MatchString(p.Config.Name) {
 		return fmt.Errorf("invalid project name %q: start with a letter and use only letters, digits, underscores, or hyphens", p.Config.Name)
 	}
@@ -98,9 +107,13 @@ func (p *Project) validate() error {
 	return nil
 }
 
-func (p *Project) Executable() string {
+func (p *Project) IsSharedLibrary() bool { return p.Config.Kind == "shared-library" }
+
+func (p *Project) OutputPath() string {
 	name := p.Config.Name
-	if runtime.GOOS == "windows" {
+	if p.IsSharedLibrary() {
+		name = "lib" + name + ".so"
+	} else if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	return filepath.Join(p.Path, "build", name)

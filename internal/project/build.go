@@ -28,7 +28,7 @@ func (p *Project) compileArgs() []string {
 	return append([]string{"-std=" + p.Config.Standard}, p.Config.CompileFlags...)
 }
 
-// Build returns whether the executable was linked.
+// Build returns whether the project output was linked.
 func (p *Project) Build(ctx context.Context, stdout, stderr io.Writer) (bool, error) {
 	var sources []string
 	var headerPaths []string
@@ -75,13 +75,16 @@ func (p *Project) Build(ctx context.Context, stdout, stderr io.Writer) (bool, er
 	if err != nil {
 		return false, fmt.Errorf("find C++ compiler: %w", err)
 	}
-	output := p.Executable()
+	output := p.OutputPath()
 	cache := filepath.Join(filepath.Dir(output), buildCache)
 	dependencies, err := p.buildDependencies(ctx, compiler, cache, stdout, stderr)
 	if err != nil {
 		return false, err
 	}
 	compileFlags := append(p.compileArgs(), "-I", "include")
+	if p.IsSharedLibrary() {
+		compileFlags = append(compileFlags, "-fPIC")
+	}
 	compileFlags = append(compileFlags, dependencies.includes...)
 	objects, err := p.compileUnits(ctx, compiler, filepath.Join(cache, "objects"), sources, compileFlags, fingerprint(headerPaths, dependencies.hostKeys), stdout, stderr)
 	if err != nil {
@@ -90,6 +93,9 @@ func (p *Project) Build(ctx context.Context, stdout, stderr io.Writer) (bool, er
 	inputs := append(objects, dependencies.archives...)
 	// Preserve driver options such as -fsanitize that affect both stages.
 	args := append(p.compileArgs(), inputs...)
+	if p.IsSharedLibrary() {
+		args = append(args, "-shared")
+	}
 	args = append(args, dependencies.system...)
 	args = append(args, p.Config.LinkFlags...)
 	key, err := productKey(compiler, args, inputs)
