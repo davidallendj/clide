@@ -1,0 +1,7 @@
+name: greet
+standard: c++17
+registry: http://127.0.0.1:8089
+dependencies:
+  cli11: '*'
+  fmt: '*'
+  nlohmann-json: '*'

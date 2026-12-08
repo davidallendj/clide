@@ -1,6 +1,6 @@
 name: hello_world
 standard: c++17
-registry: http://127.0.0.1:8080
+registry: http://127.0.0.1:8089
 dependencies:
   rapidjson: 1.1.0
   sqlite: 3.50.4

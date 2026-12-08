@@ -8,25 +8,25 @@ Arch users can install `gtk4` and `pkgconf`. Verify SDK discovery with
 From the repository root, build CLIDE and start a registry:
 
 ```sh
-go build -o ./clide .
-./clide registry seed --dir ./packages gtk4
-./clide registry serve --dir ./packages
+go build -o ./bin/clide .
+./bin/clide registry seed --dir ./packages gtk4
+./bin/clide registry serve --dir ./packages
 ```
 
 In a second terminal from the repository root:
 
 ```sh
 cd examples/hello_gtk
-../../clide deps add gtk4
-../../clide build
-../../clide run --no-build
+../../bin/clide deps add gtk4
+../../bin/clide build
+../../bin/clide run --no-build
 ```
 
 In a desktop session, a window titled **CLIDE + GTK** displays `Hello, world!`.
 To verify linking without a display, run:
 
 ```sh
-../../clide run --no-build -- --smoke-test
+../../bin/clide run --no-build -- --smoke-test
 ```
 
 That prints the installed GTK version. The example uses GTK's C API from C++;

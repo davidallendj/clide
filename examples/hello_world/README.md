@@ -6,10 +6,10 @@ from an in-memory database, and RapidJSON formats the result.
 From the CLIDE repository root, build CLIDE and start the local registry:
 
 ```sh
-go build -o ./clide .
+go build -o ./bin/clide .
 cd examples/hello_world
 python3 prepare_packages.py
-../../clide registry serve --dir packages
+../../bin/clide registry serve --dir packages
 ```
 
 The publisher needs Python 3.9+, internet access, Go, `cc`, and `ar`. It checks
@@ -21,11 +21,10 @@ In a second terminal, from the repository root:
 
 ```sh
 cd examples/hello_world
-../../clide deps add sqlite@3.50.4
-../../clide deps add rapidjson@1.1.0
-../../clide deps list
-../../clide build
-../../clide run --no-build
+../../bin/clide deps add sqlite@3.50.4 rapidjson@1.1.0
+../../bin/clide deps list
+../../bin/clide build
+../../bin/clide run --no-build
 ```
 
 Expected output:

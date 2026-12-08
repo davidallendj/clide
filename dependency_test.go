@@ -173,9 +173,22 @@ int main() { std::cout << answer() << '\n'; }
 		Artifacts: []deps.Artifact{{Target: target, Path: "bin/" + toolName}},
 	}, map[string][]byte{"bin/" + toolName: toolBytes})
 	run(0, "deps", "remove", "answer")
-	run(0, "deps", "add", "answer-source@0.1.0")
+	readState := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(project, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	configBefore, lockBefore := readState("clide.yaml"), readState("clide.lock")
+	contains(run(1, "deps", "add", "answer-source@0.1.0", "missing"), "cannot resolve missing")
+	contains(run(1, "deps", "add", "answer-source", "answer-source@0.1.0"), "duplicate dependency")
+	if readState("clide.yaml") != configBefore || readState("clide.lock") != lockBefore {
+		t.Fatal("failed batch changed project dependency state")
+	}
+	run(0, "deps", "add", "answer-source@0.1.0", "say")
 	contains(run(0, "deps", "list"), "answer-base@1.0.0 (static-library; source, transitive)")
-	run(0, "deps", "add", "say")
 	stopRegistry() // Cached, locked releases are sufficient for offline builds.
 	run(0, "build")
 	contains(run(0, "run", "--no-build"), "42")

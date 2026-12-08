@@ -7,9 +7,9 @@ through libcurl; don't add either one manually.
 From the repository root, build CLIDE and start a registry:
 
 ```sh
-go build -o ./clide .
-./clide registry seed --dir ./packages boost libcurl
-./clide registry serve --dir ./packages
+go build -o ./bin/clide .
+./bin/clide registry seed --dir ./packages boost libcurl
+./bin/clide registry serve --dir ./packages
 ```
 
 This seed builds native Linux static libraries and can take several minutes.
@@ -25,11 +25,10 @@ Then, from the repository root in another terminal:
 
 ```sh
 cd examples/hello_boost_curl
-../../clide deps add boost
-../../clide deps add libcurl
-../../clide deps list
-../../clide build
-../../clide run --no-build
+../../bin/clide deps add boost libcurl
+../../bin/clide deps list
+../../bin/clide build
+../../bin/clide run --no-build
 ```
 
 Expected output: `Hello, world!`

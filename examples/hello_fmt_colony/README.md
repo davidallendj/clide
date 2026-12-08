@@ -6,9 +6,9 @@ This example stores a greeting in a `plf::colony` and prints it with
 From the repository root, prepare the packages and start the registry:
 
 ```sh
-go build -o ./clide .
+go build -o ./bin/clide .
 python3 examples/hello_fmt_colony/prepare_packages.py
-./clide registry serve --dir examples/hello_fmt_colony/packages --listen 127.0.0.1:8081
+./bin/clide registry serve --dir examples/hello_fmt_colony/packages --listen 127.0.0.1:8081
 ```
 
 The publisher needs Python 3, internet access, Go, a native C++ compiler
@@ -21,11 +21,10 @@ In a second terminal, from the repository root:
 
 ```sh
 cd examples/hello_fmt_colony
-../../clide deps add fmt@12.1.0
-../../clide deps add plf-colony@0.1.0
-../../clide deps list
-../../clide build
-../../clide run --no-build
+../../bin/clide deps add fmt@12.1.0 plf-colony@0.1.0
+../../bin/clide deps list
+../../bin/clide build
+../../bin/clide run --no-build
 ```
 
 Expected output: `Hello, world!`

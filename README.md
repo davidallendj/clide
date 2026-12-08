@@ -4,6 +4,9 @@ CLIDE is an opinionated command-line tool for small C++ projects. It scaffolds a
 project, saves its build settings, and invokes the C++ compiler directly.
 You don't need CMake to build or run a project with CLIDE.
 
+To build CLIDE locally, run `make build` or `go build -o ./bin/clide .`
+from the repository root. Both put the CLI at `./bin/clide`.
+
 ## What CLIDE is good for
 
 Use CLIDE for small, convention-based C++ projects: command-line tools, demos,
@@ -204,6 +207,9 @@ the relevant build cache.
 
 ### More examples
 
+See the [examples guide](examples/README.md) for a shared registry setup and
+walkthroughs for the CLI11 greeting CLI and SQLite query.
+
 - [Boost and libcurl](examples/hello_boost_curl/): fetch a local text file,
   trim it with Boost, and see OpenSSL resolve transitively.
 - [Qt 6 Widgets](examples/hello_qt/): display a greeting in a Qt window.
@@ -218,19 +224,18 @@ The [Hello World example](examples/hello_world/) queries SQLite and uses
 RapidJSON to print `{"message":"Hello, world!"}`. From this repository:
 
 ```sh
-go build -o ./clide .
+go build -o ./bin/clide .
 python3 examples/hello_world/prepare_packages.py
-./clide registry serve --dir examples/hello_world/packages
+./bin/clide registry serve --dir examples/hello_world/packages
 ```
 
 Then, in a second terminal from the repository root:
 
 ```sh
 cd examples/hello_world
-../../clide deps add sqlite@3.50.4
-../../clide deps add rapidjson@1.1.0
-../../clide build
-../../clide run --no-build
+../../bin/clide deps add sqlite@3.50.4 rapidjson@1.1.0
+../../bin/clide build
+../../bin/clide run --no-build
 ```
 
 ### Run a registry
@@ -262,7 +267,11 @@ clide deps update answer
 clide deps remove answer
 ```
 
-- `add` accepts an exact stable version (`1.2.3`), a caret range (`^1.2.3`),
+- `add` accepts one or more packages, for example
+  `clide deps add fmt cli11 'nlohmann-json@^3.12.0'`. CLIDE resolves them
+  together and only updates the project config and lockfile if the whole
+  batch succeeds. Each package name can appear only once per command.
+  Each package accepts an exact stable version (`1.2.3`), a caret range (`^1.2.3`),
   or any stable version (`*`, also the default when the version is omitted).
   A caret range keeps the first nonzero component fixed: `^1.2.3` stays on
   major version 1, and `^0.2.3` stays on minor version 2 within major version 0.

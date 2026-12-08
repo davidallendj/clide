@@ -28,14 +28,23 @@ func (p *Project) LockedDependencies() (*deps.Lock, error) {
 	return lock, c.Check(lock, p.Config.Dependencies)
 }
 
-func (p *Project) AddDependency(ctx context.Context, spec string) error {
-	name, request, specified := strings.Cut(spec, "@")
-	if !specified {
-		request = "*"
-	}
+func (p *Project) AddDependencies(ctx context.Context, specs []string) error {
 	desired := copyDependencies(p.Config.Dependencies)
-	desired[name] = request
-	return p.changeDependencies(ctx, desired, []string{name})
+	seen := make(map[string]bool)
+	names := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		name, request, specified := strings.Cut(spec, "@")
+		if seen[name] {
+			return fmt.Errorf("duplicate dependency %q", name)
+		}
+		seen[name] = true
+		if !specified {
+			request = "*"
+		}
+		desired[name] = request
+		names = append(names, name)
+	}
+	return p.changeDependencies(ctx, desired, names)
 }
 
 func (p *Project) RemoveDependency(ctx context.Context, name string) error {

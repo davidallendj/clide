@@ -12,9 +12,9 @@ func init() {
 	cmd := &cobra.Command{Use: "deps", Short: "Manage project dependencies"}
 	cmd.AddCommand(
 		inProject(&cobra.Command{
-			Use: "add <name[@version]>", Short: "Download and pin a dependency", Args: cobra.ExactArgs(1),
+			Use: "add <name[@version]> [name[@version]...]", Short: "Download and pin one or more dependencies", Args: cobra.MinimumNArgs(1),
 		}, func(cmd *cobra.Command, p *project.Project, args []string) error {
-			return p.AddDependency(cmd.Context(), args[0])
+			return p.AddDependencies(cmd.Context(), args)
 		}),
 		inProject(&cobra.Command{
 			Use: "remove <name>", Short: "Remove a project dependency", Args: cobra.ExactArgs(1),
